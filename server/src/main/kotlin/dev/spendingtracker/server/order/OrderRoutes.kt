@@ -12,6 +12,7 @@ import dev.spendingtracker.server.common.versionParam
 import dev.spendingtracker.server.db.BankRows
 import dev.spendingtracker.server.db.Expenses
 import dev.spendingtracker.server.db.Orders
+import dev.spendingtracker.server.db.orderColumns
 import dev.spendingtracker.server.db.dbQuery
 import dev.spendingtracker.server.household.household
 import dev.spendingtracker.server.inbox.lockRows
@@ -186,7 +187,7 @@ fun Route.orderRoutes() = route("/orders") {
                 val rowId = input.row?.let { ref ->
                     val row = lockRows(household.id, listOf(ref), "row").single()
                     if (!row.isPending()) throw conflict("already_decided", "The bank row was already decided. Reload the inbox.", "row")
-                    val other = Orders.selectAll().where { (Orders.bankRowId eq row[BankRows.id]) }.singleOrNull()
+                    val other = Orders.select(orderColumns).where { (Orders.bankRowId eq row[BankRows.id]) }.singleOrNull()
                     if (other != null && other[Orders.id] != orderId) {
                         throw conflict("row_has_order", "Another order is matched to this row", "row")
                     }
@@ -237,7 +238,7 @@ private suspend fun save(householdId: Uuid, currency: String, userId: Uuid, inpu
 }
 
 private fun lockOrder(householdId: Uuid, orderId: Uuid, version: Int) =
-    Orders.selectAll().where { (Orders.id eq orderId) and (Orders.householdId eq householdId) }.forUpdate().singleOrNull()
+    Orders.select(orderColumns).where { (Orders.id eq orderId) and (Orders.householdId eq householdId) }.forUpdate().singleOrNull()
         ?.also { if (it[Orders.version] != version) throw versionConflict() }
         ?: throw notFound("Order")
 

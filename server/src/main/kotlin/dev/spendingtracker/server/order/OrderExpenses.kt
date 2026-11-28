@@ -7,6 +7,7 @@ import dev.spendingtracker.server.db.Merchants
 import dev.spendingtracker.server.db.OrderExpenses
 import dev.spendingtracker.server.db.OrderItems
 import dev.spendingtracker.server.db.Orders
+import dev.spendingtracker.server.db.orderColumns
 import dev.spendingtracker.server.inbox.normalizeText
 import dev.spendingtracker.shared.api.OrderExpenseCandidate
 import dev.spendingtracker.shared.api.OrderItemKind
@@ -179,7 +180,7 @@ private fun <T> subsetsAddingUpTo(items: List<T>, total: Long, amount: (T) -> Lo
  * remembers which it is). An uncategorized expense or line says nothing. Call inside a transaction.
  */
 fun inheritFromExpense(orderId: Uuid) {
-    val order = Orders.selectAll().where { Orders.id eq orderId }.single()
+    val order = Orders.select(orderColumns).where { Orders.id eq orderId }.single()
     val expenseIds = linkedExpenses(listOf(orderId))[orderId] ?: order[Orders.bankRowId]?.let { rowId ->
         BankRows.select(BankRows.expenseId).where { BankRows.id eq rowId }.singleOrNull()?.get(BankRows.expenseId)
     }?.let(::listOf) ?: return
