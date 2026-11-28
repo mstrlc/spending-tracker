@@ -10,6 +10,7 @@ import dev.spendingtracker.server.common.pathId
 import dev.spendingtracker.server.common.versionConflict
 import dev.spendingtracker.server.common.versionParam
 import dev.spendingtracker.server.db.BankRows
+import dev.spendingtracker.server.db.Expenses
 import dev.spendingtracker.server.db.Orders
 import dev.spendingtracker.server.db.dbQuery
 import dev.spendingtracker.server.household.household
@@ -39,6 +40,7 @@ import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.isNull
 import org.jetbrains.exposed.v1.core.plus
 import org.jetbrains.exposed.v1.jdbc.deleteWhere
+import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.update
 import kotlin.time.Clock
@@ -59,7 +61,7 @@ fun Route.orderRoutes() = route("/orders") {
         request {
             queryParameter<String>("bankRowId") { description = "Only the order this row paid" }
             queryParameter<String>("expenseId") { description = "Only orders whose row became this expense" }
-            queryParameter<Boolean>("unmatched") { description = "Only orders no row is matched to" }
+            queryParameter<Boolean>("unmatched") { description = "Only orders nothing paid yet (no row, no expense)" }
         }
         response {
             code(HttpStatusCode.OK) { body<List<Order>>() }
@@ -74,7 +76,7 @@ fun Route.orderRoutes() = route("/orders") {
             var filter: Op<Boolean> = Op.TRUE
             if (rowId != null) filter = filter and ordersOfRows(listOf(rowId))
             if (expenseId != null) filter = filter and ordersOfExpense(expenseId)
-            if (unmatched) filter = filter and Orders.bankRowId.isNull()
+            if (unmatched) filter = filter and unpaidOrders()
             loadOrders(call.household.id, filter)
         }
         call.respond(orders)
@@ -153,8 +155,8 @@ fun Route.orderRoutes() = route("/orders") {
 
         post("/match", {
             operationId = "matchOrder"
-            description = "Matches the order to a pending row by hand (filling its draft), or with a null row unmatches it; " +
-                "either way the matcher then leaves it alone."
+            description = "Matches the order to a pending row by hand (filling its draft) or to an expense already filed " +
+                "(expenseId), or with neither unmatches it; either way the matcher then leaves it alone."
             request { body<MatchOrder>() }
             response {
                 code(HttpStatusCode.OK) { body<Order>() }
@@ -166,8 +168,21 @@ fun Route.orderRoutes() = route("/orders") {
             val household = call.household
             val orderId = call.pathId("orderId", "Order")
             val input = call.receive<MatchOrder>()
+            if (input.row != null && input.expenseId != null) {
+                throw badRequest("one_payment", "Match the order to a row or to an expense, not both", "expenseId")
+            }
+            val expenseId = parseId(input.expenseId, "expenseId")
             val order = dbQuery {
                 val current = lockOrder(household.id, orderId, input.version)
+                if (expenseId != null) {
+                    val exists = Expenses.select(Expenses.id)
+                        .where { (Expenses.id eq expenseId) and (Expenses.householdId eq household.id) }.any()
+                    if (!exists) throw notFound("Expense")
+                    val ownLink = expenseId in linkedExpenses(listOf(orderId))[orderId].orEmpty()
+                    if (!ownLink && expenseId in takenExpenses(household.id)) {
+                        throw conflict("expense_has_order", "Another order belongs to this expense", "expenseId")
+                    }
+                }
                 val rowId = input.row?.let { ref ->
                     val row = lockRows(household.id, listOf(ref), "row").single()
                     if (!row.isPending()) throw conflict("already_decided", "The bank row was already decided. Reload the inbox.", "row")
@@ -184,6 +199,8 @@ fun Route.orderRoutes() = route("/orders") {
                     it[version] = Orders.version + 1
                     it[updatedAt] = Clock.System.now()
                 }
+                // By hand, an order is matched to one expense (or none): parts are the matcher's to find.
+                linkExpenses(household.id, orderId, listOfNotNull(expenseId))
                 refreshDraft(household.id, orderId, household.currency)
                 loadOrders(household.id, Orders.id eq orderId).single()
             }

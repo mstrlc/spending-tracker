@@ -1251,7 +1251,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Matches the order to a pending row by hand (filling its draft), or with a null row unmatches it; either way the matcher then leaves it alone. */
+        /** @description Matches the order to a pending row by hand (filling its draft) or to an expense already filed (expenseId), or with neither unmatches it; either way the matcher then leaves it alone. */
         post: operations["matchOrder"];
         delete?: never;
         options?: never;
@@ -1271,6 +1271,57 @@ export interface paths {
         post?: never;
         /** @description Deletes the order and clears the draft it made on its row, if the row is still pending. */
         delete: operations["deleteOrder"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/households/{householdId}/order-mail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The household's order mailbox: whether the server reads one for it, when it last did, and the emails received, newest first. */
+        get: operations["getOrderMailbox"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/households/{householdId}/order-mail/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Reads the order mailbox now instead of waiting for the next scheduled check. */
+        post: operations["checkOrderMailbox"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/households/{householdId}/order-mail/{mailId}/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Reads a received email again with the parsers the server has now, e.g. once its shop is known. */
+        post: operations["readOrderMailAgain"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -3668,6 +3719,16 @@ export interface components {
              * Format: int32
              */
             version: number;
+            /** Boolean */
+            linkedToExpense?: boolean;
+            /** ArrayList<String> */
+            expenseIds?: string[];
+            /** LocalDate */
+            cancelledOn?: null | string;
+            /** ArrayList<OrderExpenseCandidate> */
+            expenseCandidates?: components["schemas"]["OrderExpenseCandidate"][];
+            /** ArrayList<ExpenseLineInput> */
+            split?: components["schemas"]["ExpenseLineInput"][];
         };
         /** OrderItem */
         OrderItem: {
@@ -3692,12 +3753,30 @@ export interface components {
             paidByUserId: null | string;
             /** Boolean */
             assigned: boolean;
+            /** String */
+            imageUrl?: null | string;
+            /** String */
+            expenseId?: null | string;
         };
         /**
          * OrderItemKind
          * @enum {string}
          */
         OrderItemKind: "item" | "shipping" | "fee" | "discount";
+        /** OrderExpenseCandidate */
+        OrderExpenseCandidate: {
+            /** String */
+            id: string;
+            /** LocalDate */
+            date: string;
+            /**
+             * Long
+             * Format: int64
+             */
+            amountMinor: number;
+            /** String */
+            merchant: string;
+        };
         /** OrderItemInput */
         OrderItemInput: {
             /** String */
@@ -3713,6 +3792,8 @@ export interface components {
              */
             quantity?: number;
             kind?: components["schemas"]["OrderItemKind"];
+            /** String */
+            imageUrl?: null | string;
         };
         /** OrderInput */
         OrderInput: {
@@ -3768,6 +3849,62 @@ export interface components {
              * Format: int32
              */
             version: number;
+            /** String */
+            expenseId?: null | string;
+        };
+        /** OrderMail */
+        OrderMail: {
+            /** String */
+            id: string;
+            /** String */
+            source: string;
+            /** String */
+            sender: string;
+            /** String */
+            subject: string;
+            /** String */
+            receivedAt: string;
+            status: components["schemas"]["OrderMailStatus"];
+            /** String */
+            error: string;
+            /** String */
+            orderId: null | string;
+            /** String */
+            orderTitle: null | string;
+            /** ArrayList<String> */
+            preview: string[];
+        };
+        /**
+         * OrderMailStatus
+         * @enum {string}
+         */
+        OrderMailStatus: "imported" | "unrecognised" | "failed";
+        /** OrderMailbox */
+        OrderMailbox: {
+            /** Boolean */
+            configured: boolean;
+            /** String */
+            address: null | string;
+            /** String */
+            lastCheckedAt: null | string;
+            /** String */
+            lastError: string;
+            /** ArrayList<OrderMail> */
+            mails: components["schemas"]["OrderMail"][];
+        };
+        /** OrderMailCheck */
+        OrderMailCheck: {
+            /**
+             * Int
+             * Format: int32
+             */
+            fetched: number;
+            /**
+             * Int
+             * Format: int32
+             */
+            imported: number;
+            mailbox: components["schemas"]["OrderMailbox"];
         };
         /** ConnectableBank */
         ConnectableBank: {
@@ -8725,7 +8862,7 @@ export interface operations {
                 bankRowId?: string;
                 /** @description Only orders whose row became this expense */
                 expenseId?: string;
-                /** @description Only orders no row is matched to */
+                /** @description Only orders nothing paid yet (no row, no expense) */
                 unmatched?: boolean;
             };
             header?: never;
@@ -8965,6 +9102,107 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    getOrderMailbox: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderMailbox"];
+                };
+            };
+            /** @description Not a member of this household, or no such household */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    checkOrderMailbox: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderMailCheck"];
+                };
+            };
+            /** @description Not a member of this household, or no such household */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    readOrderMailAgain: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderMail"];
+                };
             };
             404: {
                 headers: {

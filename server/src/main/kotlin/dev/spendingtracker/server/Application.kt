@@ -23,6 +23,10 @@ import dev.spendingtracker.server.market.market
 import dev.spendingtracker.server.market.securityRoutes
 import dev.spendingtracker.server.order.OrderParser
 import dev.spendingtracker.server.order.defaultOrderParsers
+import dev.spendingtracker.server.order.ImapOrderMailSource
+import dev.spendingtracker.server.order.OrderMailSetup
+import dev.spendingtracker.server.order.OrderMailer
+import dev.spendingtracker.server.order.orderMailer
 import dev.spendingtracker.server.order.orderParsers
 import io.github.smiley4.ktoropenapi.OpenApi
 import io.github.smiley4.ktoropenapi.config.AuthKeyLocation
@@ -76,6 +80,9 @@ fun main() {
             bankSyncHour = config.bankSyncHour,
             signupOpen = config.signupOpen,
             behindProxy = config.behindProxy,
+            orderMail = config.orderMail?.let {
+                OrderMailSetup(ImapOrderMailSource(it.imap), it.householdId, it.every, it.lookback)
+            },
         )
     }.start(wait = true)
 }
@@ -92,9 +99,25 @@ fun Application.module(
     orderParsers: List<OrderParser> = defaultOrderParsers,
     signupOpen: Boolean = true,
     behindProxy: Boolean = false,
+    orderMail: OrderMailSetup? = null,
 ) {
     market = Market(marketData)
     this.orderParsers = orderParsers
+    orderMailer = orderMail?.let { OrderMailer(it, { this.orderParsers }) }
+    orderMailer?.takeIf { it.every.isFinite() }?.let { mailer ->
+        launch {
+            while (isActive) {
+                try {
+                    withContext(AuditActor { null }) { mailer.check() }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    appLog.warn("Checking the order mailbox failed", e)
+                }
+                delay(mailer.every)
+            }
+        }
+    }
     this.bankSetup = bankSetup
     this.bankSyncHour = bankSyncHour.takeIf { bankSetup != null }
     if (bankSetup != null && bankSyncHour != null) {

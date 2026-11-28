@@ -10,7 +10,7 @@ import {
   useSaveExpense,
   useTrips,
 } from "../api/hooks";
-import type { BankRowRef, Expense, ExpenseInput, ExpenseLineInput } from "../api/types";
+import type { BankRowRef, Expense, ExpenseInput, ExpenseLineInput, Order } from "../api/types";
 import { categoryTree, spendingCategories } from "../categories/tree";
 import { formatDay, todayIso } from "../lib/dates";
 import { formatMoney, parseMoney, toInputValue } from "../lib/money";
@@ -24,7 +24,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOptGroup, NativeSelectOption } from "@/components/ui/native-select";
 import { SplitEditor } from "../debts/SplitEditor";
-import { useExpenseOrders } from "../api/hooks";
+import { useExpenseOrders, useMatchOrder } from "../api/hooks";
+import { ItemPicture } from "../inbox/OrderPanels";
 import { draftFrom, owesLine, sharesFrom } from "../debts/split";
 import { refundLines, refundOriginals } from "./refunds";
 
@@ -134,6 +135,7 @@ export function ExpenseForm({
   const amountRef = useRef<HTMLInputElement>(null);
   // The e-shop orders its payment paid: their items, kept apart from the split.
   const orders = useExpenseOrders(household.id, expense?.id).data ?? [];
+  const unlinkOrder = useMatchOrder(household.id);
 
   const [date, setDate] = useState(start.date ?? defaultDate ?? todayIso());
   const [amount, setAmount] = useState(start.amountMinor != null ? toInputValue(start.amountMinor, household.currency) : "");
@@ -714,13 +716,51 @@ export function ExpenseForm({
         </Field>
         {orders.map((order) => (
           <section key={order.id} className="flex flex-col gap-1 text-sm" aria-label={`Items of order ${order.number}`}>
-            <h3 className="font-medium">
-              {order.merchant || order.shop} order {order.number}
-            </h3>
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="font-medium">
+                {order.merchant || order.shop} order {order.number}
+              </h3>
+              <span className="flex items-center gap-1">
+                {/* One line per category and whose of the items: a split only once they go to two or more. */}
+                {(order.split ?? []).length >= 2 && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    title="Replace the category or lines with one line per category and whose of the items"
+                    onClick={() => {
+                      setHasLines(true);
+                      setLines(
+                        (order.split ?? []).map((l) => ({
+                          categoryId: l.categoryId ?? "",
+                          amount: l.amountMinor === 0 ? "" : toInputValue(l.amountMinor, household.currency),
+                          notes: l.notes ?? "",
+                          paidByUserId: l.paidByUserId ?? "",
+                        })),
+                      );
+                    }}
+                  >
+                    Split by items
+                  </Button>
+                )}
+                {order.linkedToExpense && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={unlinkOrder.isPending}
+                    onClick={() => unlinkOrder.mutate({ id: order.id, version: order.version, row: null })}
+                  >
+                    Not this expense
+                  </Button>
+                )}
+              </span>
+            </div>
             <ul className="flex flex-col divide-y text-muted-foreground">
-              {order.items.map((item) => (
-                <li key={item.id} className="flex items-baseline justify-between gap-3 py-1">
-                  <span className="min-w-0">
+              {orderLinesOf(order, expense?.id).map((item) => (
+                <li key={item.id} className="flex items-center justify-between gap-3 py-1">
+                  {item.kind === "item" && <ItemPicture item={item} className="size-8" />}
+                  <span className="min-w-0 flex-1">
                     {item.quantity !== 1 && `${item.quantity}× `}
                     {item.name}
                   </span>
@@ -728,8 +768,18 @@ export function ExpenseForm({
                 </li>
               ))}
             </ul>
+            {(order.expenseIds ?? []).length > 1 && (
+              <p className="text-xs text-muted-foreground">
+                Paid together with {(order.expenseIds ?? []).length - 1} other{" "}
+                {(order.expenseIds ?? []).length === 2 ? "expense" : "expenses"}
+                {orderLinesOf(order, expense?.id).length < order.items.length &&
+                  ((order.expenseIds ?? []).length === 2 ? ", which holds the rest of its items" : ", which hold the rest of its items")}
+                .
+              </p>
+            )}
           </section>
         ))}
+        <ErrorText error={unlinkOrder.error} />
         <FormError error={save.error} fields={FIELDS} />
         <ErrorText error={remove.error} />
         {lastAdded && !save.error && (
@@ -740,4 +790,14 @@ export function ExpenseForm({
       </SheetBody>
     </form>
   );
+}
+
+/**
+ * The lines of [order] to list on expense [expenseId]: of an order paid by several expenses, the ones that fell to
+ * this expense (each expense is what its lines add up to), or all of them when the server couldn't tell.
+ */
+function orderLinesOf(order: Order, expenseId: string | undefined): Order["items"] {
+  if ((order.expenseIds ?? []).length < 2 || !expenseId) return order.items;
+  const own = order.items.filter((i) => i.expenseId === expenseId);
+  return own.length > 0 ? own : order.items;
 }
