@@ -59,6 +59,7 @@ dependencies {
     testImplementation(libs.ktor.server.test.host)
     testImplementation(libs.ktor.client.mock)
     testImplementation(libs.testcontainers.postgresql)
+    testImplementation(libs.greenmail)
 }
 
 // The root .env (gitignored, local secrets such as the GoCardless keys) and .env.local (gitignored, this checkout's

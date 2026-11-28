@@ -68,6 +68,7 @@ export const keys = {
   splitRules: (id: string) => ["households", id, "split-rules"] as const,
   inboxRules: (id: string) => ["households", id, "inbox-rules"] as const,
   orders: (id: string) => ["households", id, "orders"] as const,
+  orderMail: (id: string) => ["households", id, "order-mail"] as const,
   settings: (id: string) => ["households", id, "settings"] as const,
   bankConnections: (id: string) => ["households", id, "bank-connections"] as const,
   bankInstitutions: (id: string, country: string) => ["households", id, "bank-institutions", country] as const,
@@ -1168,6 +1169,7 @@ function invalidateInbox(qc: ReturnType<typeof useQueryClient>, householdId: str
   qc.invalidateQueries({ queryKey: keys.inboxRules(householdId) });
   // Orders list the pending rows they could be.
   qc.invalidateQueries({ queryKey: keys.orders(householdId) });
+  qc.invalidateQueries({ queryKey: keys.orderMail(householdId) });
 }
 
 export function useBankConnections(householdId: string) {
@@ -1545,6 +1547,37 @@ export function useReadOrderEmail(householdId: string) {
   });
 }
 
+/** The household's order mailbox and the emails the server received from it. */
+export function useOrderMailbox(householdId: string) {
+  return useQuery({
+    queryKey: keys.orderMail(householdId),
+    queryFn: async () =>
+      unwrap(await api.GET("/api/households/{householdId}/order-mail", { params: { path: { householdId } } })),
+  });
+}
+
+export function useCheckOrderMailbox(householdId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async () =>
+      unwrap(await api.POST("/api/households/{householdId}/order-mail/check", { params: { path: { householdId } } })),
+    onSettled: () => invalidateInbox(qc, householdId),
+  });
+}
+
+export function useReadOrderMailAgain(householdId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (mailId: string) =>
+      unwrap(
+        await api.POST("/api/households/{householdId}/order-mail/{mailId}/read", {
+          params: { path: { householdId, mailId } },
+        }),
+      ),
+    onSettled: () => invalidateInbox(qc, householdId),
+  });
+}
+
 export function useAssignOrderItems(householdId: string) {
   const qc = useQueryClient();
   return useMutation({
@@ -1563,11 +1596,21 @@ export function useAssignOrderItems(householdId: string) {
 export function useMatchOrder(householdId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ id, version, row }: { id: string; version: number; row: BankRowRef | null }) =>
+    mutationFn: async ({
+      id,
+      version,
+      row,
+      expenseId = null,
+    }: {
+      id: string;
+      version: number;
+      row: BankRowRef | null;
+      expenseId?: string | null;
+    }) =>
       unwrap(
         await api.POST("/api/households/{householdId}/orders/{orderId}/match", {
           params: { path: { householdId, orderId: id } },
-          body: { row, version },
+          body: { row, version, expenseId },
         }),
       ),
     onSettled: () => invalidateInbox(qc, householdId),

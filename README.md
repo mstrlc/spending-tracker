@@ -102,6 +102,23 @@ dailies and the 1st of each month for a year.
 Restore: `rclone --config rclone.conf cat gdrive:spending-tracker/FILE.age | age -d -i spending-backup.key > FILE`,
 then `pg_restore` as in the comment at the top of [deploy/backup.sh](deploy/backup.sh).
 
+#### Order emails
+
+The server can read e-shop order emails (Alza for now) from a mailbox over IMAP, so orders arrive without uploading
+them in the Inbox. It only reads: nothing in the mailbox is marked or moved, and it remembers the emails it has by
+their Message-ID. Give it a mailbox of its own, since the login it holds opens everything in it:
+
+1. Create a new mailbox, e.g. a Gmail account just for orders. Gmail needs 2-Step Verification on it and an
+   [app password](https://myaccount.google.com/apppasswords) for the server.
+2. In your own mail, add a filter that forwards mail from `@alza.cz` to it. Gmail first sends a confirmation code to
+   the new address: once the server runs, it shows up under Inbox → Order emails as "Not an order", with its text.
+3. In the host's `.env`: `ORDER_MAIL_IMAP_HOST=imap.gmail.com`, `ORDER_MAIL_USER` (the address),
+   `ORDER_MAIL_PASSWORD` (the app password) and optionally `ORDER_MAIL_FROM=alza.cz`. With more than one household,
+   also `ORDER_MAIL_HOUSEHOLD` (its id, from the URL). The other settings are in
+   [deploy/server.env.example](deploy/server.env.example).
+
+The mailbox is checked every 10 minutes, looking back 14 days, and Inbox → Order emails has "Check now".
+
 After changing API endpoints, with the server running:
 
 ```bash

@@ -28,6 +28,7 @@ import dev.spendingtracker.server.trip.tripRoutes
 import dev.spendingtracker.server.recurring.recurringRoutes
 import dev.spendingtracker.server.overview.overviewRoutes
 import dev.spendingtracker.server.overview.spendingReportRoutes
+import dev.spendingtracker.server.order.orderMailRoutes
 import dev.spendingtracker.server.order.orderRoutes
 import dev.spendingtracker.shared.api.ApiError
 import dev.spendingtracker.shared.api.CreateHouseholdRequest
@@ -338,6 +339,7 @@ fun Route.householdRoutes() = route("/households") {
         importRoutes()
         inboxRoutes()
         orderRoutes()
+        orderMailRoutes()
         bankRoutes()
         activityRoutes()
         overviewRoutes()

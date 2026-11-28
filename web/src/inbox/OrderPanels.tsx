@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
+import { PackageIcon } from "lucide-react";
 import { useAssignOrderItems, useCategories, useDeleteOrder, useMatchOrder, useMembers, useReadOrderEmail } from "../api/hooks";
-import type { BankRow, Order } from "../api/types";
+import type { BankRow, Order, OrderItem } from "../api/types";
 import { ApiFailure } from "../api/errors";
 import { categoryTree, spendingCategories } from "../categories/tree";
 import { useHousehold } from "../households/HouseholdPages";
@@ -9,6 +10,7 @@ import { formatDate, formatDay } from "../lib/dates";
 import { formatMoney } from "../lib/money";
 import { ErrorText, Field, FormError, SheetBody } from "../ui";
 import { Chip } from "../chips";
+import { OrderMailboxSection } from "./OrderMailbox";
 import { Button } from "@/components/ui/button";
 import { SubmitButton } from "@/ui";
 import { Input } from "@/components/ui/input";
@@ -16,6 +18,32 @@ import { Textarea } from "@/components/ui/textarea";
 import { NativeSelect, NativeSelectOptGroup, NativeSelectOption } from "@/components/ui/native-select";
 
 const orderTitle = (order: Pick<Order, "merchant" | "shop" | "number">) => `${order.merchant || order.shop} order ${order.number}`;
+
+/**
+ * An item's picture from the shop's email, loaded from the shop's site without telling it which page asked; a
+ * package icon when there's none or it doesn't load.
+ */
+export function ItemPicture({ item, className = "size-9" }: { item: Pick<OrderItem, "imageUrl">; className?: string }) {
+  const [failed, setFailed] = useState(false);
+  const frame = `${className} shrink-0 rounded-md border bg-white`;
+  if (!item.imageUrl || failed) {
+    return (
+      <span className={`${frame} flex items-center justify-center bg-muted text-muted-foreground`} aria-hidden="true">
+        <PackageIcon className="size-4" />
+      </span>
+    );
+  }
+  return (
+    <img
+      src={item.imageUrl}
+      alt=""
+      loading="lazy"
+      referrerPolicy="no-referrer"
+      className={`${frame} object-contain p-0.5`}
+      onError={() => setFailed(true)}
+    />
+  );
+}
 
 type ReadResult = { name: string; order?: Order; error?: string };
 
@@ -67,6 +95,7 @@ export function OrderEmailForm({ onDone }: { onDone: () => void }) {
           An order's email lists what was bought. Once its payment is in the inbox, the payment's expense is drafted split by
           item, with categories learnt from earlier orders.
         </p>
+        <OrderMailboxSection />
         <Field label="Email files (.eml)" name="files">
           <Input
             type="file"
@@ -147,8 +176,9 @@ export function OrderItemsForm({ order, onDone }: { order: Order; onDone: () => 
         <ul className="flex flex-col divide-y">
           {order.items.map((item, index) => (
             <li key={item.id} className="flex flex-col gap-2 py-3">
-              <div className="flex items-baseline justify-between gap-3 text-sm">
-                <span className="min-w-0">
+              <div className="flex items-center justify-between gap-3 text-sm">
+                <ItemPicture item={item} />
+                <span className="min-w-0 flex-1">
                   {item.quantity !== 1 && <span className="text-muted-foreground">{item.quantity}× </span>}
                   {item.name}
                   {item.kind !== "item" && (
@@ -207,7 +237,7 @@ export function WaitingOrders({ orders, rows }: { orders: Order[]; rows: BankRow
   const match = useMatchOrder(household.id);
   const remove = useDeleteOrder(household.id);
   const confirm = useConfirm();
-  const waiting = orders.filter((o) => o.bankRowId === null);
+  const waiting = orders.filter((o) => o.bankRowId === null && o.expenseId === null && !o.cancelledOn);
   if (waiting.length === 0) return null;
   const rowOf = (id: string) => rows.find((r) => r.id === id);
 
@@ -227,39 +257,71 @@ export function WaitingOrders({ orders, rows }: { orders: Order[]; rows: BankRow
   return (
     <section className="flex flex-col gap-2 rounded-lg border px-3 py-2 text-sm" aria-label="Orders waiting for their payment">
       <h2 className="font-medium">
-        {waiting.length === 1 ? "1 order waits" : `${waiting.length} orders wait`} for its payment
+        {waiting.length === 1 ? "1 order waits for its payment" : `${waiting.length} orders wait for their payments`}
       </h2>
       <ErrorText error={match.error ?? remove.error} />
       <ul className="flex flex-col divide-y">
         {waiting.map((order) => (
-          <li key={order.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-            <span className="min-w-0">
-              <span className="block truncate">{orderTitle(order)}</span>
-              <span className="block text-xs text-muted-foreground">
-                {formatDate(order.orderedOn)} · {order.items.filter((i) => i.kind === "item").length} items
-                {order.candidates.length === 0 && " · no payment of this amount in the inbox yet"}
+          <li key={order.id} className="flex flex-wrap items-start justify-between gap-2 py-2">
+            <span className="flex min-w-0 flex-1 flex-col gap-1.5">
+              <span className="min-w-0">
+                <span className="block truncate">{orderTitle(order)}</span>
+                <span className="block text-xs text-muted-foreground">
+                  {formatDate(order.orderedOn)}
+                  {order.candidates.length === 0 &&
+                    (order.expenseCandidates ?? []).length === 0 &&
+                    " · no payment or expense of this amount yet"}
+                </span>
               </span>
+              <ul className="flex flex-col gap-1" aria-label={`Items of ${orderTitle(order)}`}>
+                {order.items
+                  .filter((i) => i.kind === "item")
+                  .map((item) => (
+                    <li key={item.id} className="flex min-w-0 items-center gap-2">
+                      <ItemPicture item={item} className="size-8" />
+                      <span className="min-w-0 truncate">
+                        {item.quantity !== 1 && <span className="text-muted-foreground">{item.quantity}× </span>}
+                        {item.name}
+                      </span>
+                    </li>
+                  ))}
+              </ul>
             </span>
             <span className="flex items-center gap-2">
               <span className="amount">{formatMoney(order.totalMinor, order.currency)}</span>
-              {order.candidates.length > 0 && (
+              {(order.candidates.length > 0 || (order.expenseCandidates ?? []).length > 0) && (
                 <NativeSelect
                   aria-label={`Payment of ${orderTitle(order)}`}
                   value=""
                   onChange={(e) => {
-                    const candidate = order.candidates.find((c) => c.id === e.target.value);
-                    if (candidate) match.mutate({ id: order.id, version: order.version, row: candidate });
+                    const [kind, id] = e.target.value.split(":");
+                    const candidate = order.candidates.find((c) => c.id === id);
+                    if (kind === "row" && candidate) match.mutate({ id: order.id, version: order.version, row: candidate });
+                    if (kind === "expense") match.mutate({ id: order.id, version: order.version, row: null, expenseId: id });
                   }}
                 >
                   <NativeSelectOption value="">Match to…</NativeSelectOption>
-                  {order.candidates.map((c) => {
-                    const row = rowOf(c.id);
-                    return (
-                      <NativeSelectOption key={c.id} value={c.id}>
-                        {row ? `${formatDay(row.date)} · ${row.text || row.counterpartyName}` : "A pending row"}
-                      </NativeSelectOption>
-                    );
-                  })}
+                  {order.candidates.length > 0 && (
+                    <NativeSelectOptGroup label="Payments in the inbox">
+                      {order.candidates.map((c) => {
+                        const row = rowOf(c.id);
+                        return (
+                          <NativeSelectOption key={c.id} value={`row:${c.id}`}>
+                            {row ? `${formatDay(row.date)} · ${row.text || row.counterpartyName}` : "A pending row"}
+                          </NativeSelectOption>
+                        );
+                      })}
+                    </NativeSelectOptGroup>
+                  )}
+                  {(order.expenseCandidates ?? []).length > 0 && (
+                    <NativeSelectOptGroup label="Expenses already added">
+                      {(order.expenseCandidates ?? []).map((c) => (
+                        <NativeSelectOption key={c.id} value={`expense:${c.id}`}>
+                          {`${formatDay(c.date)} · ${c.merchant || "No merchant"} · ${formatMoney(c.amountMinor, household.currency)}`}
+                        </NativeSelectOption>
+                      ))}
+                    </NativeSelectOptGroup>
+                  )}
                 </NativeSelect>
               )}
               <Button size="sm" variant="ghost" onClick={() => del(order)}>

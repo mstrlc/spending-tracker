@@ -5,7 +5,10 @@ import dev.spendingtracker.server.common.badRequest
 import dev.spendingtracker.server.common.requiredText
 import dev.spendingtracker.server.db.BankRows
 import dev.spendingtracker.server.db.Categories
+import dev.spendingtracker.server.db.Expenses
+import dev.spendingtracker.server.db.Households
 import dev.spendingtracker.server.db.Merchants
+import dev.spendingtracker.server.db.OrderExpenses
 import dev.spendingtracker.server.db.OrderItems
 import dev.spendingtracker.server.db.Orders
 import dev.spendingtracker.server.household.isMember
@@ -19,6 +22,7 @@ import dev.spendingtracker.shared.api.OrderItem
 import dev.spendingtracker.shared.api.OrderItemKind
 import dev.spendingtracker.shared.api.SplitDraft
 import kotlinx.datetime.DatePeriod
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.daysUntil
 import kotlinx.datetime.minus
 import kotlinx.datetime.plus
@@ -31,9 +35,12 @@ import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.between
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.inList
+import org.jetbrains.exposed.v1.core.inSubQuery
+import org.jetbrains.exposed.v1.core.notInSubQuery
 import org.jetbrains.exposed.v1.core.isNotNull
 import org.jetbrains.exposed.v1.core.isNull
 import org.jetbrains.exposed.v1.core.lowerCase
+import org.jetbrains.exposed.v1.core.or
 import org.jetbrains.exposed.v1.jdbc.batchInsert
 import org.jetbrains.exposed.v1.jdbc.deleteWhere
 import org.jetbrains.exposed.v1.jdbc.insert
@@ -48,7 +55,7 @@ import kotlin.uuid.Uuid
 private val MATCH_BEFORE = DatePeriod(days = 14)
 private val MATCH_AFTER = DatePeriod(days = 7)
 
-private val KIND_DB = OrderItemKind.entries.associateWith { it.name.lowercase() }
+internal val KIND_DB = OrderItemKind.entries.associateWith { it.name.lowercase() }
 private fun kindFrom(value: String) = KIND_DB.entries.first { it.value == value }.key
 
 /** What [source] says on a draft an order made, so the order recognises (and may replace or clear) its own. */
@@ -68,7 +75,13 @@ fun OrderInput.validated(): OrderInput {
         shop = requiredText(shop, "shop", max = 40).lowercase(),
         number = requiredText(number, "number", max = 100),
         merchant = merchant.trim(),
-        items = items.mapIndexed { i, item -> item.copy(name = requiredText(item.name, "items[$i].name", max = 500)) },
+        items = items.mapIndexed { i, item ->
+            item.copy(
+                name = requiredText(item.name, "items[$i].name", max = 500),
+                // Only a picture on the web: anything else (a cid: part, data:, http:) is left out.
+                imageUrl = item.imageUrl?.trim()?.takeIf { it.startsWith("https://") && it.length <= 2000 && it.none(Char::isWhitespace) },
+            )
+        },
     )
 }
 
@@ -77,7 +90,7 @@ fun OrderInput.validated(): OrderInput {
  * keeping what was decided about items of the same name. New items take their category and whose from the latest
  * decided item of the same name in an earlier order. Returns the order's id. Call inside a transaction.
  */
-fun saveOrder(householdId: Uuid, userId: Uuid, input: OrderInput): Uuid {
+fun saveOrder(householdId: Uuid, userId: Uuid?, input: OrderInput): Uuid {
     val existing = Orders.selectAll()
         .where { (Orders.householdId eq householdId) and (Orders.shop eq input.shop) and (Orders.number eq input.number) }
         .forUpdate().singleOrNull()
@@ -85,6 +98,10 @@ fun saveOrder(householdId: Uuid, userId: Uuid, input: OrderInput): Uuid {
     val kept = if (existing == null) emptyMap() else OrderItems.selectAll()
         .where { (OrderItems.orderId eq orderId) and (OrderItems.assigned eq true) }
         .associate { it[OrderItems.name].lowercase() to (it[OrderItems.categoryId] to it[OrderItems.paidByUserId]) }
+    // Another email of the order may show no pictures: the items keep theirs.
+    val keptImages = if (existing == null) emptyMap() else OrderItems.select(OrderItems.name, OrderItems.imageUrl)
+        .where { (OrderItems.orderId eq orderId) and OrderItems.imageUrl.isNotNull() }
+        .associate { it[OrderItems.name].lowercase() to it[OrderItems.imageUrl] }
     if (existing == null) {
         Orders.insert {
             it[id] = orderId
@@ -100,7 +117,8 @@ fun saveOrder(householdId: Uuid, userId: Uuid, input: OrderInput): Uuid {
         }
     } else {
         Orders.update({ Orders.id eq orderId }) {
-            it[orderedOn] = input.orderedOn
+            // The order was placed when its first email says: a later one (shipped, ready for pickup) is newer.
+            it[orderedOn] = minOf(existing[Orders.orderedOn], input.orderedOn)
             it[totalMinor] = input.totalMinor
             it[currency] = input.currency
             it[merchant] = input.merchant
@@ -124,8 +142,10 @@ fun saveOrder(householdId: Uuid, userId: Uuid, input: OrderInput): Uuid {
         this[OrderItems.categoryId] = decided?.first
         this[OrderItems.paidByUserId] = decided?.second
         this[OrderItems.assigned] = decided != null
+        this[OrderItems.imageUrl] = item.imageUrl ?: keptImages[item.name.lowercase()]
     }
     refreshDraft(householdId, orderId)
+    inheritFromExpense(orderId)
     return orderId
 }
 
@@ -169,25 +189,53 @@ fun assignItems(householdId: Uuid, orderId: Uuid, assignments: List<Triple<Uuid,
 }
 
 /**
- * Matches the household's unmatched orders to pending rows that paid them ([candidates]), where one row is clearly
- * it, and fills those rows' drafts. Orders unmatched by hand are left alone. Call inside a transaction.
+ * Matches the household's unmatched orders to what paid them, where one is clearly it: a pending row
+ * ([candidates]), filling its draft; or, when no pending row could be it, what was already filed for it
+ * ([expenseCandidates]: one expense of its total, or [expenseParts]: several of one day adding up to it). Orders
+ * unmatched by hand are left alone. Call inside a transaction.
  */
 fun matchOrders(householdId: Uuid, householdCurrency: String) {
     val open = Orders.selectAll()
-        .where { (Orders.householdId eq householdId) and Orders.bankRowId.isNull() and (Orders.matchedByHand eq false) }
+        .where {
+            (Orders.householdId eq householdId) and Orders.bankRowId.isNull() and (Orders.matchedByHand eq false) and
+                Orders.cancelledOn.isNull() and (Orders.id notInSubQuery OrderExpenses.select(OrderExpenses.orderId))
+        }
         .orderBy(Orders.orderedOn to SortOrder.ASC)
         .toList()
     if (open.isEmpty()) return
     val taken = takenRows(householdId).toMutableSet()
+    val takenExpenses = takenExpenses(householdId).toMutableSet()
     for (order in open) {
-        val pick = candidates(householdId, order, taken).singleSure() ?: continue
+        val rows = candidates(householdId, order, taken)
+        val pick = rows.singleSure()
+        if (pick != null) {
+            Orders.update({ Orders.id eq order[Orders.id] }) {
+                it[bankRowId] = pick[BankRows.id]
+                it[version] = Orders.version + 1
+                it[updatedAt] = Clock.System.now()
+            }
+            taken += pick[BankRows.id]
+            refreshDraft(householdId, order[Orders.id], householdCurrency)
+            continue
+        }
+        if (rows.isNotEmpty()) continue
+        val expenses = expenseCandidates(householdId, order, takenExpenses, householdCurrency)
+        // Exactly the total; else parts adding up to it; else within a crown of it (a shop's rounding).
+        val paidBy = expenses.singleSure()?.let(::listOf)
+            ?: if (expenses.isEmpty()) {
+                expenseParts(householdId, order, takenExpenses, householdCurrency)
+                    ?: expenseCandidates(householdId, order, takenExpenses, householdCurrency, tolerance = EXPENSE_TOLERANCE_MINOR)
+                        .singleSure()?.let(::listOf)
+            } else {
+                null
+            }
+        if (paidBy == null) continue
+        linkExpenses(householdId, order[Orders.id], paidBy.map { it.id })
         Orders.update({ Orders.id eq order[Orders.id] }) {
-            it[bankRowId] = pick[BankRows.id]
             it[version] = Orders.version + 1
             it[updatedAt] = Clock.System.now()
         }
-        taken += pick[BankRows.id]
-        refreshDraft(householdId, order[Orders.id], householdCurrency)
+        takenExpenses += paidBy.map { it.id }
     }
 }
 
@@ -289,6 +337,27 @@ private fun buildDraft(householdId: Uuid, order: ResultRow, items: List<OrderIte
     )
 }
 
+/**
+ * The lines an expense of [expenseMinor] gets from [order]'s items, for "Split by items": grouped by category and
+ * whose as a row's draft is, or, while the items don't go to two or more places yet, one line per product (with the
+ * product's category and whose where decided), so categories can be picked on the expense's own lines. Shipping, fees
+ * and discounts are shared out in proportion.
+ */
+private fun expenseSplit(householdId: Uuid, order: ResultRow, items: List<OrderItem>, expenseMinor: Long): List<ExpenseLineInput> {
+    val grouped = buildDraft(householdId, order, items, expenseMinor).lines
+    val products = items.filter { it.kind == OrderItemKind.ITEM }
+    if (grouped.size >= 2 || products.size < 2) return grouped
+    val amounts = scaleTo(products.map { it.amountMinor }, expenseMinor)
+    return products.zip(amounts).map { (item, amount) ->
+        ExpenseLineInput(
+            categoryId = item.categoryId.takeIf { item.assigned },
+            amountMinor = amount,
+            notes = itemLabel(item).take(500),
+            paidByUserId = item.paidByUserId.takeIf { item.assigned },
+        )
+    }.filter { it.amountMinor != 0L }
+}
+
 private fun itemLabel(item: OrderItem) =
     if (item.quantity == 1.0) item.name else "${item.quantity.toBigDecimal().stripTrailingZeros().toPlainString()}× ${item.name}"
 
@@ -320,6 +389,8 @@ fun loadItems(orderIds: List<Uuid>): Map<Uuid, List<OrderItem>> {
                 categoryId = it[OrderItems.categoryId]?.toString(),
                 paidByUserId = it[OrderItems.paidByUserId]?.toString(),
                 assigned = it[OrderItems.assigned],
+                imageUrl = it[OrderItems.imageUrl],
+                expenseId = it[OrderItems.expenseId]?.toString(),
             )
         }
     return orderIds.associateWith { byOrder[it].orEmpty() }
@@ -334,9 +405,21 @@ fun loadOrders(householdId: Uuid, filter: Op<Boolean> = Op.TRUE): List<Order> {
     val rowIds = rows.mapNotNull { it[Orders.bankRowId] }
     val expenses = if (rowIds.isEmpty()) emptyMap() else BankRows.select(BankRows.id, BankRows.expenseId)
         .where { BankRows.id inList rowIds }.associate { it[BankRows.id] to it[BankRows.expenseId] }
-    val taken = if (rows.any { it[Orders.bankRowId] == null }) takenRows(householdId) else emptySet()
+    val linked = linkedExpenses(rows.map { it[Orders.id] })
+    val open = rows.any { it[Orders.bankRowId] == null && it[Orders.id] !in linked }
+    val taken = if (open) takenRows(householdId) else emptySet()
+    val takenExpenses = if (open) takenExpenses(householdId) else emptySet()
+    val currency = Households.select(Households.currency).where { Households.id eq householdId }.single()[Households.currency]
+    val paidIds = rows.flatMap { linked[it[Orders.id]] ?: listOfNotNull(it[Orders.bankRowId]?.let { row -> expenses[row] }) }
+    val amounts = if (paidIds.isEmpty()) emptyMap() else Expenses.select(Expenses.id, Expenses.amountMinor)
+        .where { Expenses.id inList paidIds }.associate { it[Expenses.id] to it[Expenses.amountMinor] }
     return rows.map { order ->
         val rowId = order[Orders.bankRowId]
+        val expenseIds = linked[order[Orders.id]] ?: listOfNotNull(rowId?.let { expenses[it] })
+        val expenseId = expenseIds.firstOrNull()
+        val unmatched = rowId == null && order[Orders.id] !in linked && order[Orders.cancelledOn] == null
+        val orderItems = items.getValue(order[Orders.id])
+        val rowCandidates = if (unmatched) candidates(householdId, order, taken) else emptyList()
         Order(
             id = order[Orders.id].toString(),
             shop = order[Orders.shop],
@@ -345,13 +428,22 @@ fun loadOrders(householdId: Uuid, filter: Op<Boolean> = Op.TRUE): List<Order> {
             totalMinor = order[Orders.totalMinor],
             currency = order[Orders.currency],
             merchant = order[Orders.merchant],
-            items = items.getValue(order[Orders.id]),
+            items = orderItems,
             bankRowId = rowId?.toString(),
-            expenseId = rowId?.let { expenses[it] }?.toString(),
+            expenseId = expenseId?.toString(),
+            expenseIds = expenseIds.map { it.toString() },
             matchedByHand = order[Orders.matchedByHand],
-            candidates = if (rowId != null) emptyList() else candidates(householdId, order, taken)
-                .map { BankRowRef(it.row[BankRows.id].toString(), it.row[BankRows.version]) },
+            cancelledOn = order[Orders.cancelledOn],
+            candidates = rowCandidates.map { BankRowRef(it.row[BankRows.id].toString(), it.row[BankRows.version]) },
             version = order[Orders.version],
+            linkedToExpense = order[Orders.id] in linked,
+            expenseCandidates = if (unmatched) {
+                expenseCandidates(householdId, order, takenExpenses, currency).map { it.candidate }
+            } else {
+                emptyList()
+            },
+            // A split of one expense only: one paid in parts already has its lines, one expense per part.
+            split = expenseIds.singleOrNull()?.let { amounts[it] }?.let { expenseSplit(householdId, order, orderItems, it) }.orEmpty(),
         )
     }
 }
@@ -359,9 +451,37 @@ fun loadOrders(householdId: Uuid, filter: Op<Boolean> = Op.TRUE): List<Order> {
 /** Orders paid by one of [rowIds]' rows. */
 fun ordersOfRows(rowIds: List<Uuid>): Op<Boolean> = Orders.bankRowId inList rowIds
 
-/** Orders whose row became [expenseId]. */
+/** Orders [expenseId] paid (or helped pay): linked to it, or through a row that became it. */
 fun ordersOfExpense(expenseId: Uuid): Op<Boolean> {
     val rowIds = BankRows.select(BankRows.id).where { BankRows.expenseId eq expenseId }.map { it[BankRows.id] }
-    return Orders.bankRowId inList rowIds
+    val linked = Orders.id inSubQuery OrderExpenses.select(OrderExpenses.orderId).where { OrderExpenses.expenseId eq expenseId }
+    return if (rowIds.isEmpty()) linked else (Orders.bankRowId inList rowIds) or linked
+}
+
+/** Orders nothing paid yet (no row, no expense) and not cancelled. */
+fun unpaidOrders(): Op<Boolean> =
+    Orders.bankRowId.isNull() and Orders.cancelledOn.isNull() and
+        (Orders.id notInSubQuery OrderExpenses.select(OrderExpenses.orderId))
+
+/**
+ * Marks the household's [shop] order [number] cancelled on [on]: it was never paid, so whatever it was matched to
+ * lets go of it (its draft on a pending row too). Returns the order, or null when the household doesn't have it
+ * (yet). Call inside a transaction.
+ */
+fun cancelOrder(householdId: Uuid, shop: String, number: String, on: LocalDate): Uuid? {
+    val order = Orders.selectAll()
+        .where { (Orders.householdId eq householdId) and (Orders.shop eq shop) and (Orders.number eq number) }
+        .forUpdate().singleOrNull() ?: return null
+    val orderId = order[Orders.id]
+    if (order[Orders.cancelledOn] != null) return orderId
+    clearDraft(order)
+    linkExpenses(householdId, orderId, emptyList())
+    Orders.update({ Orders.id eq orderId }) {
+        it[cancelledOn] = on
+        it[bankRowId] = null
+        it[version] = Orders.version + 1
+        it[updatedAt] = Clock.System.now()
+    }
+    return orderId
 }
 

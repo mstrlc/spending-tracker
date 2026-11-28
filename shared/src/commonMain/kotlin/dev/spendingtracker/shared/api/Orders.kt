@@ -30,17 +30,39 @@ data class Order(
     val merchant: String,
     val items: List<OrderItem>,
     val bankRowId: String?,
+    /**
+     * The expense that paid it: the one its row became, or one it was matched to directly ([linkedToExpense]). Paid
+     * by several (one card payment entered as an expense per category), the first of [expenseIds].
+     */
     val expenseId: String?,
     /** Matched by hand, so the matcher leaves it alone. */
     val matchedByHand: Boolean,
     /** Pending rows it could be, the likeliest first; empty once matched. */
     val candidates: List<BankRowRef>,
     val version: Int,
+    /** Matched to an already filed expense rather than through a pending row. */
+    val linkedToExpense: Boolean = false,
+    /** Every expense that paid it: one, or several adding up to it. */
+    val expenseIds: List<String> = emptyList(),
+    /** When the shop's email said it was cancelled: it was never paid, so it's matched to nothing. */
+    val cancelledOn: LocalDate? = null,
+    /** Expenses already filed it could be, when no pending row is: the likeliest first; empty once matched. */
+    val expenseCandidates: List<OrderExpenseCandidate> = emptyList(),
+    /**
+     * Once it has an expense: that expense's lines as its items say (grouped by category and whose, scaled to the
+     * expense's amount), for "Split by items". Empty otherwise.
+     */
+    val split: List<ExpenseLineInput> = emptyList(),
 )
+
+/** An expense an order could belong to: its date, amount (in the household's currency) and merchant. */
+@Serializable
+data class OrderExpenseCandidate(val id: String, val date: LocalDate, val amountMinor: Long, val merchant: String)
 
 /**
  * One line of an order, [amountMinor] its total in the order's currency. [assigned] says whether [categoryId] and
  * [paidByUserId] were decided (by a person or from earlier orders): a null whose on an assigned item is joint.
+ * [imageUrl] is the product's picture from the shop's email (an https address on the shop's site), when it had one.
  */
 @Serializable
 data class OrderItem(
@@ -52,6 +74,9 @@ data class OrderItem(
     val categoryId: String?,
     val paidByUserId: String?,
     val assigned: Boolean,
+    val imageUrl: String? = null,
+    /** Of an order paid by several expenses, the one this line fell to (each expense is what its lines add up to). */
+    val expenseId: String? = null,
 )
 
 /**
@@ -78,6 +103,8 @@ data class OrderItemInput(
     val amountMinor: Long,
     val quantity: Double = 1.0,
     val kind: OrderItemKind = OrderItemKind.ITEM,
+    /** The product's picture in the email: an https address. */
+    val imageUrl: String? = null,
 )
 
 /** An order's email as a whole `.eml` file (MIME), or the text of one pasted from a mail app. */
@@ -93,4 +120,4 @@ data class OrderItemAssignment(val itemId: String, val categoryId: String?, val 
 
 /** Matches an order to a pending [row] by hand, or with null unmatches it (and the matcher then leaves it alone). */
 @Serializable
-data class MatchOrder(val row: BankRowRef?, val version: Int)
+data class MatchOrder(val row: BankRowRef?, val version: Int, val expenseId: String? = null)

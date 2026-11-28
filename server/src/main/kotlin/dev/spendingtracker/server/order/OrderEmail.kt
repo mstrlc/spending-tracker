@@ -38,6 +38,9 @@ interface OrderParser {
 
     /** The order in [email], or null when it isn't one of this shop's order emails. */
     fun parse(email: OrderEmail): OrderInput?
+
+    /** The number of the order [email] says was cancelled, or null when it says no such thing. */
+    fun cancels(email: OrderEmail): String? = null
 }
 
 /** The parsers `POST /orders/email` tries, in order. */
@@ -96,8 +99,14 @@ private val BLOCKS = setOf(
     "section", "article", "header", "footer", "center", "blockquote", "hr",
 )
 
-/** The HTML's visible text with each block element on its own line; styles, scripts and comments left out. */
-fun htmlLines(html: String): List<String> {
+/** Starts a line of [htmlLines] that stands for an image; the rest of the line is the image's address. */
+const val IMAGE_LINE = "[image] "
+
+/**
+ * The HTML's visible text with each block element on its own line; styles, scripts and comments left out. With
+ * [images], each image is a line of its own too, [IMAGE_LINE] and its address, where it stands in the text.
+ */
+fun htmlLines(html: String, images: Boolean = false): List<String> {
     val document = Jsoup.parse(html)
     document.select("style, script, head, title").remove()
     val out = StringBuilder()
@@ -105,6 +114,8 @@ fun htmlLines(html: String): List<String> {
         override fun head(node: Node, depth: Int) {
             when {
                 node is TextNode -> out.append(node.wholeText.replace(Regex("\\s+"), " "))
+                images && node is Element && node.normalName() == "img" && node.attr("src").isNotBlank() ->
+                    out.append('\n').append(IMAGE_LINE).append(node.attr("src").trim()).append('\n')
                 node is Element && node.normalName() in BLOCKS -> out.append('\n')
             }
         }

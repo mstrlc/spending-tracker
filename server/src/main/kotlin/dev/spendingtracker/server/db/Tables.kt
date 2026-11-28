@@ -515,6 +515,8 @@ object Orders : Table("orders") {
     val merchant = text("merchant")
     val bankRowId = uuid("bank_row_id").nullable()
     val matchedByHand = bool("matched_by_hand").default(false)
+    /** V51: the day its cancellation was read; a cancelled order was never paid. */
+    val cancelledOn = date("cancelled_on").nullable()
     val raw = text("raw").nullable()
     val version = integer("version").default(1)
     val createdBy = uuid("created_by").nullable()
@@ -535,6 +537,37 @@ object OrderItems : Table("order_items") {
     val categoryId = uuid("category_id").nullable()
     val paidByUserId = uuid("paid_by_user_id").nullable()
     val assigned = bool("assigned").default(false)
+    /** V48: the product's picture from the shop's email. */
+    val imageUrl = text("image_url").nullable()
+    /** V50: of an order paid by several expenses, the one this line fell to. */
+    val expenseId = uuid("expense_id").nullable()
+    override val primaryKey = PrimaryKey(id)
+}
+
+/** V50: an expense already filed that paid an order, or part of one (an order can be paid by several). */
+object OrderExpenses : Table("order_expenses") {
+    val id = uuid("id")
+    val householdId = uuid("household_id")
+    val orderId = uuid("order_id")
+    val expenseId = uuid("expense_id")
+    override val primaryKey = PrimaryKey(id)
+}
+
+/** V47: an email the app received on its own and read as an order email (see order/OrderMail.kt). */
+object OrderMails : Table("order_mails") {
+    val id = uuid("id")
+    val householdId = uuid("household_id")
+    val mailSource = text("source")
+    val messageId = text("message_id")
+    val sender = text("sender")
+    val subject = text("subject")
+    val receivedAt = timestamp("received_at")
+    val status = text("status")
+    val error = text("error")
+    val orderId = uuid("order_id").nullable()
+    val raw = text("raw")
+    val createdAt = timestamp("created_at").defaultExpression(CurrentTimestamp)
+    val updatedAt = timestamp("updated_at").defaultExpression(CurrentTimestamp)
     override val primaryKey = PrimaryKey(id)
 }
 

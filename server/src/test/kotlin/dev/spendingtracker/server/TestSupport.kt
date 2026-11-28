@@ -47,6 +47,7 @@ fun apiTest(
     orderParsers: List<dev.spendingtracker.server.order.OrderParser> = emptyList(),
     signupOpen: Boolean = true,
     behindProxy: Boolean = false,
+    orderMail: dev.spendingtracker.server.order.OrderMailSetup? = null,
     block: suspend ApplicationTestBuilder.() -> Unit,
 ) = testApplication {
     TestDatabase.reset()
@@ -59,6 +60,7 @@ fun apiTest(
             orderParsers = orderParsers,
             signupOpen = signupOpen,
             behindProxy = behindProxy,
+            orderMail = orderMail,
         )
     }
     block()
