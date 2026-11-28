@@ -524,6 +524,12 @@ object Orders : Table("orders") {
     override val primaryKey = PrimaryKey(id)
 }
 
+/**
+ * Every column of [Orders] but its email ([Orders.raw], tens of kilobytes, kept to read again later): what queries of
+ * orders select, so matching and listing them never carry every order's email along.
+ */
+val orderColumns: List<org.jetbrains.exposed.v1.core.Column<*>> get() = Orders.columns - Orders.raw
+
 /** V44: one line of an order. */
 object OrderItems : Table("order_items") {
     val id = uuid("id")

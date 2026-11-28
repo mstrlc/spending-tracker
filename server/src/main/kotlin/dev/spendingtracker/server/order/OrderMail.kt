@@ -4,6 +4,7 @@ import dev.spendingtracker.server.common.ApiException
 import dev.spendingtracker.server.db.Households
 import dev.spendingtracker.server.db.OrderMails
 import dev.spendingtracker.server.db.Orders
+import dev.spendingtracker.server.db.orderColumns
 import dev.spendingtracker.server.db.dbQuery
 import dev.spendingtracker.shared.api.OrderMail
 import dev.spendingtracker.shared.api.OrderMailCheck
@@ -313,11 +314,15 @@ private const val PREVIEW_LINES = 40
 
 /** The household's received emails (or just [only]), newest first. Call inside a transaction. */
 fun loadOrderMails(householdId: Uuid, limit: Int = 50, only: Uuid? = null): List<OrderMail> {
-    val rows = OrderMails.selectAll()
+    val rows = OrderMails.select(OrderMails.columns - OrderMails.raw)
         .where { (OrderMails.householdId eq householdId) and (if (only == null) Op.TRUE else OrderMails.id eq only) }
         .orderBy(OrderMails.receivedAt to SortOrder.DESC).limit(limit).toList()
+    // The text, only of those that didn't become orders: their previews.
+    val previewIds = rows.filter { it[OrderMails.status] != "imported" }.map { it[OrderMails.id] }
+    val raws = if (previewIds.isEmpty()) emptyMap() else OrderMails.select(OrderMails.id, OrderMails.raw)
+        .where { OrderMails.id inList previewIds }.associate { it[OrderMails.id] to it[OrderMails.raw] }
     val orderIds = rows.mapNotNull { it[OrderMails.orderId] }
-    val titles = if (orderIds.isEmpty()) emptyMap() else Orders.selectAll()
+    val titles = if (orderIds.isEmpty()) emptyMap() else Orders.select(orderColumns)
         .where { (Orders.householdId eq householdId) and (Orders.id inList orderIds) }
         .associate { it[Orders.id] to draftSource(it[Orders.merchant], it[Orders.shop], it[Orders.number]) }
     return rows.map { row ->
@@ -333,8 +338,9 @@ fun loadOrderMails(householdId: Uuid, limit: Int = 50, only: Uuid? = null): List
             error = row[OrderMails.error],
             orderId = orderId?.toString(),
             orderTitle = orderId?.let { titles[it] },
-            preview = if (status == OrderMailStatus.IMPORTED || row[OrderMails.raw].isEmpty()) emptyList() else
-                runCatching { readOrderEmail(row[OrderMails.raw]).lines.take(PREVIEW_LINES) }.getOrDefault(emptyList()),
+            preview = raws[row[OrderMails.id]]?.takeIf { it.isNotEmpty() }
+                ?.let { raw -> runCatching { readOrderEmail(raw).lines.take(PREVIEW_LINES) }.getOrDefault(emptyList()) }
+                .orEmpty(),
         )
     }
 }

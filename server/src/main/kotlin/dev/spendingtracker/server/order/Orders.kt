@@ -11,6 +11,7 @@ import dev.spendingtracker.server.db.Merchants
 import dev.spendingtracker.server.db.OrderExpenses
 import dev.spendingtracker.server.db.OrderItems
 import dev.spendingtracker.server.db.Orders
+import dev.spendingtracker.server.db.orderColumns
 import dev.spendingtracker.server.household.isMember
 import dev.spendingtracker.server.inbox.normalizeText
 import dev.spendingtracker.server.inbox.pendingRows
@@ -91,7 +92,7 @@ fun OrderInput.validated(): OrderInput {
  * decided item of the same name in an earlier order. Returns the order's id. Call inside a transaction.
  */
 fun saveOrder(householdId: Uuid, userId: Uuid?, input: OrderInput): Uuid {
-    val existing = Orders.selectAll()
+    val existing = Orders.select(orderColumns)
         .where { (Orders.householdId eq householdId) and (Orders.shop eq input.shop) and (Orders.number eq input.number) }
         .forUpdate().singleOrNull()
     val orderId = existing?.get(Orders.id) ?: Uuid.random()
@@ -195,7 +196,7 @@ fun assignItems(householdId: Uuid, orderId: Uuid, assignments: List<Triple<Uuid,
  * unmatched by hand are left alone. Call inside a transaction.
  */
 fun matchOrders(householdId: Uuid, householdCurrency: String) {
-    val open = Orders.selectAll()
+    val open = Orders.select(orderColumns)
         .where {
             (Orders.householdId eq householdId) and Orders.bankRowId.isNull() and (Orders.matchedByHand eq false) and
                 Orders.cancelledOn.isNull() and (Orders.id notInSubQuery OrderExpenses.select(OrderExpenses.orderId))
@@ -280,7 +281,7 @@ private fun candidates(householdId: Uuid, order: ResultRow, taken: Set<Uuid>): L
  * currency than the household's gets no draft: its lines would need converting. Call inside a transaction.
  */
 fun refreshDraft(householdId: Uuid, orderId: Uuid, householdCurrency: String? = null) {
-    val order = Orders.selectAll().where { Orders.id eq orderId }.single()
+    val order = Orders.select(orderColumns).where { Orders.id eq orderId }.single()
     val rowId = order[Orders.bankRowId] ?: return
     val row = BankRows.selectAll().where { (BankRows.id eq rowId) and pendingRows() }.singleOrNull() ?: return
     val currency = householdCurrency ?: dev.spendingtracker.server.db.Households
@@ -398,7 +399,7 @@ fun loadItems(orderIds: List<Uuid>): Map<Uuid, List<OrderItem>> {
 
 /** The household's orders matching [filter], newest first, with items, expense and (unmatched) candidates. */
 fun loadOrders(householdId: Uuid, filter: Op<Boolean> = Op.TRUE): List<Order> {
-    val rows = Orders.selectAll().where { (Orders.householdId eq householdId) and filter }
+    val rows = Orders.select(orderColumns).where { (Orders.householdId eq householdId) and filter }
         .orderBy(Orders.orderedOn to SortOrder.DESC, Orders.number to SortOrder.DESC)
         .toList()
     val items = loadItems(rows.map { it[Orders.id] })
@@ -469,7 +470,7 @@ fun unpaidOrders(): Op<Boolean> =
  * (yet). Call inside a transaction.
  */
 fun cancelOrder(householdId: Uuid, shop: String, number: String, on: LocalDate): Uuid? {
-    val order = Orders.selectAll()
+    val order = Orders.select(orderColumns)
         .where { (Orders.householdId eq householdId) and (Orders.shop eq shop) and (Orders.number eq number) }
         .forUpdate().singleOrNull() ?: return null
     val orderId = order[Orders.id]
