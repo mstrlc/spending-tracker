@@ -18,6 +18,7 @@ Full gallery in [docs/screenshots](docs/screenshots/README.md) — web and Andro
 
 - `server/`: Ktor API (Kotlin, JVM 21 bytecode), Flyway migrations in `src/main/resources/db/migration`
 - `shared/`: Kotlin Multiplatform domain code for server and future mobile apps
+- `mcp/`: read-only MCP server for assistants, a local stdio client of the API (see [mcp/README.md](mcp/README.md))
 - `web/`: React + Vite frontend with shadcn/ui and Tailwind CSS; API types generated from the server's OpenAPI spec
 
 ## Running locally
