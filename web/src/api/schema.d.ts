@@ -382,7 +382,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Expenses newest first, filtered by inclusive date range, category (subcategories included), account and merchant. */
+        /** @description Expenses newest first, filtered by inclusive date range, category (subcategories included), account, merchant and trip. */
         get: operations["listExpenses"];
         put?: never;
         post: operations["createExpense"];
@@ -5531,6 +5531,8 @@ export interface operations {
                 categoryId?: string;
                 accountId?: string;
                 merchantId?: string;
+                /** @description Only expenses filed under this trip, whatever their date */
+                tripId?: string;
             };
             header?: never;
             path: {
