@@ -302,7 +302,8 @@ class SpendingTools(private val api: SpendingApi, private val today: () -> Local
                 "included), merchant, account or whose, with categories left out: the total, count, average month, " +
                 "month by month, and breakdowns by category and merchant. Refunds count in their original's month " +
                 "and category; the same period a year earlier when known; and what went into assets. Includes the " +
-                "largest merchants and newest expenses only (merchantLimit, expenseLimit). Prefer this to summing list_expenses.",
+                "largest merchants and newest expenses only (merchantLimit, expenseLimit), each with its notes when it has " +
+                "any (what it was for). Prefer this to summing list_expenses.",
             properties = props {
                 householdId()
                 string("from", "Inclusive start, YYYY-MM-DD; defaults to where the ledger starts")

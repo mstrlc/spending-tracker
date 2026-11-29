@@ -75,4 +75,6 @@ data class ReportExpense(
     val categoryIds: List<String?>,
     val accountId: String?,
     val amountMinor: Long,
+    /** What was written on the expense (the Expenses page shows it under the merchant); empty when nothing. */
+    val notes: String = "",
 )
