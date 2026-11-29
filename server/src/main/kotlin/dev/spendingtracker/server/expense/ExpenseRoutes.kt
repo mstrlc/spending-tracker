@@ -71,13 +71,14 @@ private const val LIST_LIMIT = 5_000
 fun Route.expenseRoutes() = route("/expenses") {
     get({
         operationId = "listExpenses"
-        description = "Expenses newest first, filtered by inclusive date range, category (subcategories included), account and merchant."
+        description = "Expenses newest first, filtered by inclusive date range, category (subcategories included), account, merchant and trip."
         request {
             queryParameter<String>("from") { description = "Inclusive start date, YYYY-MM-DD" }
             queryParameter<String>("to") { description = "Inclusive end date, YYYY-MM-DD" }
             queryParameter<String>("categoryId")
             queryParameter<String>("accountId")
             queryParameter<String>("merchantId")
+            queryParameter<String>("tripId") { description = "Only expenses filed under this trip, whatever their date" }
         }
         response {
             code(HttpStatusCode.OK) { body<List<Expense>>() }
@@ -90,6 +91,7 @@ fun Route.expenseRoutes() = route("/expenses") {
         val categoryId = parseId(call.request.queryParameters["categoryId"], "categoryId")
         val accountId = parseId(call.request.queryParameters["accountId"], "accountId")
         val merchantId = parseId(call.request.queryParameters["merchantId"], "merchantId")
+        val tripId = parseId(call.request.queryParameters["tripId"], "tripId")
         val expenses = dbQuery {
             val book = loadSplitBook(householdId)
             var filter: Op<Boolean> = Expenses.householdId eq householdId
@@ -97,6 +99,7 @@ fun Route.expenseRoutes() = route("/expenses") {
             if (to != null) filter = filter and (Expenses.date lessEq to)
             if (accountId != null) filter = filter and (Expenses.accountId eq accountId)
             if (merchantId != null) filter = filter and (Expenses.merchantId eq merchantId)
+            if (tripId != null) filter = filter and (Expenses.tripId eq tripId)
             if (categoryId != null) {
                 val subcategories = Categories.select(Categories.id)
                     .where { (Categories.householdId eq householdId) and (Categories.parentId eq categoryId) }

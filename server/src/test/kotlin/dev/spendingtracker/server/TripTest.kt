@@ -43,6 +43,17 @@ class TripTest {
         val listed = client.get("$base/trips").body<List<Trip>>().single()
         assertEquals(4_615_00L to 2, listed.spentMinor to listed.expenseCount)
 
+        // Listing by trip finds its expenses whatever their date, such as a booking paid weeks ahead.
+        val booking = client.post("$base/expenses") {
+            setBody(ExpenseInput(LocalDate(2026, 6, 30), 2_000_00, "Ferry", tripId = slovenia.id))
+        }.body<Expense>()
+        client.post("$base/expenses") { setBody(ExpenseInput(LocalDate(2026, 8, 25), 300_00, "Not on the trip")) }
+        val onTrip = client.get("$base/expenses?tripId=${slovenia.id}").body<List<Expense>>()
+        assertEquals(listOf(lunch.id, booking.id).sorted(), onTrip.map { it.id }.filter { it == lunch.id || it == booking.id }.sorted())
+        assertEquals(3, onTrip.size)
+        client.get("$base/expenses?tripId=nope").assertError(HttpStatusCode.BadRequest, "invalid_id")
+        client.delete("$base/expenses/${booking.id}?version=${booking.version}")
+
         // A trip with expenses stays; renamed it keeps them.
         client.delete("$base/trips/${slovenia.id}?version=${slovenia.version}").assertError(HttpStatusCode.Conflict, "trip_in_use")
         val renamed = client.put("$base/trips/${slovenia.id}") { setBody(TripInput("Slovenia", version = slovenia.version)) }.body<Trip>()
