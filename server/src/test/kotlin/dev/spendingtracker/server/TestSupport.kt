@@ -36,7 +36,7 @@ object TestDatabase {
     }
 
     fun reset() {
-        dataSource.connection.use { it.createStatement().execute("TRUNCATE users, households, securities, fx_rates, market_fetches CASCADE") }
+        dataSource.connection.use { it.createStatement().execute("TRUNCATE users, households, securities, fx_rates, market_fetches, oauth_clients CASCADE") }
     }
 }
 
@@ -51,6 +51,7 @@ fun apiTest(
     block: suspend ApplicationTestBuilder.() -> Unit,
 ) = testApplication {
     TestDatabase.reset()
+    val testApp = this
     val setup = bank?.let { BankSetup(it, "http://localhost:5173") }
     application {
         module(
@@ -61,6 +62,10 @@ fun apiTest(
             signupOpen = signupOpen,
             behindProxy = behindProxy,
             orderMail = orderMail,
+            appUrl = "https://spend.example.com",
+            // The MCP tools reach the API through the test client, in process.
+            mcpApiUrl = "http://localhost",
+            mcpEngine = { testApp.client.engine },
         )
     }
     block()
