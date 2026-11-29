@@ -20,6 +20,7 @@ import type {
   HouseholdSettings,
   IncomeInput,
   InboxRuleInput,
+  OAuthAuthorizeRequest,
   RecurringPaymentInput,
   AssetInput,
   MerchantInput,
@@ -35,6 +36,7 @@ export type BankRowStatus = "pending" | "decided";
 
 export const keys = {
   me: ["me"] as const,
+  connectedApps: ["connected-apps"] as const,
   households: ["households"] as const,
   household: (id: string) => ["households", id] as const,
   members: (id: string) => ["households", id, "members"] as const,
@@ -140,6 +142,59 @@ export function useChangePassword() {
   return useMutation({
     mutationFn: async (body: { currentPassword: string; newPassword: string }) =>
       unwrap(await api.POST("/api/auth/password", { body })),
+  });
+}
+
+// ---- Connected apps (OAuth) ----
+
+/** Checks an app's authorization request for the consent page: who is asking, and where it sends you back. */
+export function useOAuthConsent(request: OAuthAuthorizeRequest | null) {
+  return useQuery({
+    queryKey: ["oauth-consent", request],
+    enabled: request !== null,
+    retry: false,
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/oauth/authorize", {
+          params: {
+            query: {
+              client_id: request!.clientId,
+              redirect_uri: request!.redirectUri,
+              response_type: request!.responseType,
+              code_challenge: request!.codeChallenge,
+              code_challenge_method: request!.codeChallengeMethod,
+              state: request!.state ?? undefined,
+              scope: request!.scope ?? undefined,
+              resource: request!.resource ?? undefined,
+            },
+          },
+        }),
+      ),
+  });
+}
+
+export function useOAuthDecision() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: { request: OAuthAuthorizeRequest; approve: boolean }) =>
+      unwrap(await api.POST("/api/oauth/authorize", { body })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.connectedApps }),
+  });
+}
+
+export function useConnectedApps() {
+  return useQuery({
+    queryKey: keys.connectedApps,
+    queryFn: async () => unwrap(await api.GET("/api/oauth/grants")),
+  });
+}
+
+export function useDisconnectApp() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (grantId: string) =>
+      unwrap(await api.DELETE("/api/oauth/grants/{grantId}", { params: { path: { grantId } } })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.connectedApps }),
   });
 }
 

@@ -6,6 +6,7 @@ import { AccountsPage } from "./accounts/AccountsPage";
 import { ActivityPage } from "./activity/ActivityPage";
 import { LoginPage, SignupPage } from "./auth/AuthPages";
 import { RequireAuth } from "./auth/RequireAuth";
+import { OAuthAuthorizePage } from "./auth/OAuthPages";
 import { CategoriesPage } from "./categories/CategoriesPage";
 import { ExpensesPage } from "./expenses/ExpensesPage";
 import { IncomePage } from "./income/IncomePage";
@@ -84,6 +85,7 @@ createRoot(document.getElementById("root")!).render(
           <Route element={<RequireAuth />}>
             <Route index element={<HomeRedirect />} />
             <Route path="/onboarding" element={<OnboardingPage />} />
+            <Route path="/oauth/authorize" element={<OAuthAuthorizePage />} />
             <Route path="/h/:householdId" element={<HouseholdLayout />}>
               <Route index element={<Navigate to="overview" replace />} />
               <Route path="overview" element={<OverviewPage />} />

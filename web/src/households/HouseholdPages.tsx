@@ -10,6 +10,7 @@ import {
   InboxIcon,
   ListFilterIcon,
   KeyRoundIcon,
+  PlugIcon,
   LogOutIcon,
   LuggageIcon,
   StoreIcon,
@@ -27,6 +28,7 @@ import { useBankFeeds, useCreateHousehold, useHouseholds, useLogout, useMe } fro
 import type { Household } from "../api/types";
 import { AuthShell } from "../auth/AuthShell";
 import { ChangePasswordDialog } from "../auth/PasswordDialog";
+import { ConnectedAppsDialog } from "../auth/OAuthPages";
 import { ErrorText, Field, FormError, Loading, SheetSlot } from "../ui";
 import { UndoFlusher } from "../undo";
 import { Toaster } from "@/components/ui/sonner";
@@ -207,6 +209,7 @@ function AppSidebar({ household, households }: { household: Household; household
   const name = me.data?.displayName ?? "";
   const logOut = () => logout.mutate(undefined, { onSuccess: () => navigate("/login") });
   const [changingPassword, setChangingPassword] = useState(false);
+  const [connectedApps, setConnectedApps] = useState(false);
 
   return (
     <Sidebar>
@@ -290,6 +293,15 @@ function AppSidebar({ household, households }: { household: Household; household
           <Button
             variant="ghost"
             size="icon"
+            aria-label="Connected apps"
+            title="Connected apps"
+            onClick={() => setConnectedApps(true)}
+          >
+            <PlugIcon />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
             aria-label="Change password"
             title="Change password"
             onClick={() => setChangingPassword(true)}
@@ -301,6 +313,7 @@ function AppSidebar({ household, households }: { household: Household; household
           </Button>
         </div>
         <ChangePasswordDialog open={changingPassword} onOpenChange={setChangingPassword} />
+        <ConnectedAppsDialog open={connectedApps} onOpenChange={setConnectedApps} />
       </SidebarFooter>
     </Sidebar>
   );

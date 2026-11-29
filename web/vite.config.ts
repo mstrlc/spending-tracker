@@ -17,7 +17,11 @@ export default defineConfig(({ mode }) => {
       // Listen on the network too, so a phone on the same Wi-Fi can open the app.
       host: true,
       // Same-origin API calls so session cookies work without CORS. API_URL points at this checkout's API.
-      proxy: { "/api": env.API_URL ?? "http://localhost:8080" },
+      // OAuth metadata for MCP clients lives at the site root, served by the API too.
+      proxy: {
+        "/api": env.API_URL ?? "http://localhost:8080",
+        "/.well-known/oauth-": env.API_URL ?? "http://localhost:8080",
+      },
     },
     test: {
       environment: "jsdom",

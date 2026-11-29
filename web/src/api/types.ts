@@ -4,6 +4,9 @@ type Schemas = components["schemas"];
 
 export type ApiErrorBody = Schemas["ApiError"];
 export type Me = Schemas["Me"];
+export type OAuthAuthorizeRequest = Schemas["OAuthAuthorizeRequest"];
+export type OAuthConsent = Schemas["OAuthConsent"];
+export type ConnectedApp = Schemas["ConnectedApp"];
 export type Household = Schemas["Household"];
 export type Member = Schemas["Member"];
 export type HouseholdRole = Schemas["HouseholdRole"];
