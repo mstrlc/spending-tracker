@@ -34,6 +34,7 @@ jobs:
             server:
               - 'server/**'
               - 'shared/**'
+              - 'mcp/**'
               - 'gradle/**'
               - 'gradlew'
               - 'gradlew.bat'
@@ -69,7 +70,7 @@ jobs:
           java-version: 21
       - uses: gradle/actions/setup-gradle@v4
       # Testcontainers uses the runner's Docker; no secrets needed (tests don't call GoCardless).
-      - run: ./gradlew :server:build :shared:jvmTest
+      - run: ./gradlew :server:build :shared:jvmTest :mcp:build
 
   web:
     needs: changes

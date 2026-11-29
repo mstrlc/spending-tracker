@@ -18,6 +18,9 @@ logback = "1.6.6"
 testcontainers = "2.0.5"
 angus-mail = "2.0.3"
 jsoup = "1.18.3"
+# MCP server (mcp/); 0.16.0 is built against Ktor 3.5 and Kotlin 2.4.
+mcp-kotlin-sdk = "0.16.0"
+slf4j = "2.0.17"
 # Android app (android/)
 compose-bom = "2026.11.01"
 navigation3 = "1.2.2"
@@ -66,6 +69,8 @@ postgresql = { module = "org.postgresql:postgresql", version.ref = "postgresql" 
 hikari = { module = "com.zaxxer:HikariCP", version.ref = "hikari" }
 angus-mail = { module = "org.eclipse.angus:angus-mail", version.ref = "angus-mail" }
 jsoup = { module = "org.jsoup:jsoup", version.ref = "jsoup" }
+mcp-kotlin-sdk-server = { module = "io.modelcontextprotocol:kotlin-sdk-server", version.ref = "mcp-kotlin-sdk" }
+slf4j-simple = { module = "org.slf4j:slf4j-simple", version.ref = "slf4j" }
 logback = { module = "ch.qos.logback:logback-classic", version.ref = "logback" }
 
 kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test", version.ref = "kotlin" }
