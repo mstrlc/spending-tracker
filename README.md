@@ -94,7 +94,8 @@ JDK or Node, and it works on a Raspberry Pi.
 3. Run `scripts/deploy.sh`. It loads the images on the host, starts [deploy/compose.prod.yml](deploy/compose.prod.yml)
    (Postgres, API, web; no host ports), and installs a nightly `pg_dump` into `BACKUP_DIR` in root's crontab.
 4. Point the proxy at `spending-web:80` for your domain. Limit who can reach it there if it's only for you (an IP
-   allowlist, a VPN like Tailscale).
+   allowlist, a VPN like Tailscale). Proxy the whole site, `/.well-known/` included: the MCP server at `/api/mcp`
+   (see [mcp/README.md](mcp/README.md#remote)) is found through it.
 
 Signup is off by default: start once with `SIGNUP=on` in the host's `.env` to create the accounts, then remove it and
 redeploy (or invite people from the household page). Rerun `scripts/deploy.sh` after changing code: it copies only
