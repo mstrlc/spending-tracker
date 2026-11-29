@@ -36,6 +36,12 @@ see "Worktrees" in [AGENTS.md](AGENTS.md). `scripts/dev.sh status` lists them.
 Local demo account (created by hand during development, lives only in your local database):
 `demo@example.test` / `demo-password-123`. Or sign up with any email at http://localhost:5173/signup.
 
+For a household full of data, `scripts/dev.sh demo` fills the running API with a made-up couple: a year of expenses,
+income, transfers, trips, assets, debts and recurring payments, plus two weeks of bank rows waiting in the Inbox.
+Sign in as `demo.alice@example.com` or `demo.bob@example.com` with `demo-password`. The same `--seed` and `--today`
+always give the same household; `--email-prefix` makes another. Signup must be on (it is locally). The screenshots
+in `docs/screenshots` come from it.
+
 For a household full of realistic made-up data, run `scripts/dev.sh demo` with the API running: a Prague couple
 with a year of expenses, income, trips, assets and debts, and the last two weeks waiting in the Inbox. Sign in as
 `demo.alice@example.com` or `demo.bob@example.com` / `demo-password`. `--email-prefix other` makes another one;

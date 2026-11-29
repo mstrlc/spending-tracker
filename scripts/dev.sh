@@ -9,6 +9,7 @@
 #   scripts/dev.sh api              run the API on this checkout's port and database
 #   scripts/dev.sh web              run the web app on this checkout's port, proxying to this checkout's API
 #   scripts/dev.sh gen-api          regenerate web/src/api/schema.d.ts from this checkout's running API
+#   scripts/dev.sh demo [--email-prefix P]  fill this checkout's running API with a made-up demo household
 #   scripts/dev.sh status           list every slot, its ports and whether they're listening
 #   scripts/dev.sh teardown         drop this worktree's database and free its slot
 set -euo pipefail
@@ -166,6 +167,11 @@ cmd_gen_api() {
   exec pnpm --dir "$ROOT/web" exec openapi-typescript "$API_URL/api/openapi.json" -o src/api/schema.d.ts
 }
 
+cmd_demo() {
+  load_env
+  API_URL="$API_URL" exec node "$ROOT/scripts/demo-data.mjs" "$@"
+}
+
 cmd_status() {
   prune
   printf '%-5s %-6s %-6s %-26s %s\n' slot api web database checkout
@@ -201,6 +207,7 @@ case "${1:-}" in
   api) cmd_api ;;
   web) cmd_web ;;
   gen-api) cmd_gen_api ;;
+  demo) shift; cmd_demo "$@" ;;
   status) cmd_status ;;
   teardown) cmd_teardown ;;
   *) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
