@@ -33,6 +33,20 @@ first and log in with the server URL `http://10.0.2.2:<PORT>` (the emulator's ro
 this checkout's `.env.local`, 8080 for the main one). Plain HTTP works in debug builds only — on a device use
 `adb reverse tcp:<PORT> tcp:<PORT>` and `http://localhost:<PORT>`. Worktree slots apply.
 
+### MCP server (Claude and other assistants)
+
+`mcp/` is a read-only [MCP](https://modelcontextprotocol.io) server, so an assistant can answer questions like "what
+did we spend on groceries this year?" or "which subscriptions changed price?". It runs on your machine over stdio and
+reads the API with your bearer token, like the mobile apps: the server gains no endpoint, and only GET requests are
+made. Its 23 tools cover the overview, expenses, income, the spending report, recurring payments, debts, balances,
+assets, trips, the Inbox, orders, bank status and the activity log.
+
+```bash
+./gradlew :mcp:installDist         # then add mcp/build/install/spending-tracker-mcp/bin/spending-tracker-mcp to your client
+```
+
+Setup (getting a token, `claude mcp add`), the tools and the security model are in [mcp/README.md](mcp/README.md).
+
 ### Production build, all in Docker
 
 Only Docker needed. Builds the API and the web app and serves both on one origin through Caddy, against the same database as dev:
@@ -96,5 +110,6 @@ exported database and the import file made from it; the script that converted it
 
 ```bash
 ./gradlew build                    # server tests use Testcontainers (Docker must be running)
+./gradlew :mcp:build               # MCP tools against a mocked API
 pnpm --dir web test
 ```
