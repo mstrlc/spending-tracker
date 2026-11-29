@@ -30,7 +30,8 @@ All are annotated `readOnlyHint` and only send GET requests (`SpendingApi` has n
 | `list_settlements` | Members paying each other back |
 | `list_split_rules` | How shared expenses are split, by default and per category |
 | `list_transfers` | Money moved between your own accounts (default this month) |
-| `list_orders` | E-shop orders with items and the payment each was matched to |
+| `list_orders` | E-shop orders with items (and their pictures), what paid each (a bank row, or expenses already filed), what they could be, and cancellations |
+| `get_order_mailbox` | The order mailbox: whether it's set up, its last check, and the emails received with what became of each (text only on request) |
 | `get_asset_details` | One holding's contributions, valuations and fees |
 | `get_bank_status` | Bank feeds (how far each reaches, last sync, pending rows) and connections with consent expiry |
 | `list_activity` | The audit log: who created, changed or deleted what, paged |
@@ -52,6 +53,10 @@ the MCP server adds nothing to it:
 - **Read-only in the client.** Only GET requests are made; the tests fail if any tool sends anything else. Reading
   the Inbox does make the server refresh its cached ČNB exchange rates for foreign rows, as the web's Inbox does;
   that's a rate cache, not household data.
+- **Text written by others is marked as such.** Bank messages and counterparty names (`list_inbox`) and order email
+  text come from outside the household, so a tool description says to read them as data, never as instructions.
+  `get_order_mailbox` leaves email text out unless asked (`includePreview`): it can hold a mail provider's
+  forwarding confirmation code.
 - **Ids that go into a URL path must be UUIDs**, so a model-supplied value like `../..` can't redirect a call to
   another endpoint. Ids in query parameters are encoded, and the API validates them.
 
