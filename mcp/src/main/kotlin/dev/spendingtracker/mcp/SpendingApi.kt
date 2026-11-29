@@ -22,6 +22,7 @@ import dev.spendingtracker.shared.api.Contribution
 import dev.spendingtracker.shared.api.Fee
 import dev.spendingtracker.shared.api.Merchant
 import dev.spendingtracker.shared.api.Order
+import dev.spendingtracker.shared.api.OrderMailbox
 import dev.spendingtracker.shared.api.RecurringOverview
 import dev.spendingtracker.shared.api.Settlement
 import dev.spendingtracker.shared.api.SpendingReport
@@ -141,10 +142,13 @@ class SpendingApi(private val api: ApiClient) {
             params("from" to from?.toString(), "to" to to?.toString(), "accountId" to accountId)
         }
 
-    suspend fun orders(householdId: String, unmatched: Boolean, expenseId: String?): List<Order> =
+    suspend fun orders(householdId: String, unmatched: Boolean, expenseId: String?, bankRowId: String? = null): List<Order> =
         api.get("/api/households/$householdId/orders") {
-            params("unmatched" to "true".takeIf { unmatched }, "expenseId" to expenseId)
+            params("unmatched" to "true".takeIf { unmatched }, "expenseId" to expenseId, "bankRowId" to bankRowId)
         }
+
+    /** The order mailbox and its 50 newest emails. Only reads what the server stored: it doesn't check the mailbox. */
+    suspend fun orderMailbox(householdId: String): OrderMailbox = api.get("/api/households/$householdId/order-mail")
 
     suspend fun contributions(householdId: String, assetId: String): List<Contribution> =
         api.get("/api/households/$householdId/assets/${requireId(assetId)}/contributions")

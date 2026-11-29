@@ -61,8 +61,8 @@ this checkout's `.env.local`, 8080 for the main one). Plain HTTP works in debug 
 `mcp/` is a read-only [MCP](https://modelcontextprotocol.io) server, so an assistant can answer questions like "what
 did we spend on groceries this year?" or "which subscriptions changed price?". It runs on your machine over stdio and
 reads the API with your bearer token, like the mobile apps: the server gains no endpoint, and only GET requests are
-made. Its 23 tools cover the overview, expenses, income, the spending report, recurring payments, debts, balances,
-assets, trips, the Inbox, orders, bank status and the activity log.
+made. Its 24 tools cover the overview, expenses, income, the spending report, recurring payments, debts, balances,
+assets, trips, the Inbox, orders and the order mailbox, bank status and the activity log.
 
 ```bash
 ./gradlew :mcp:installDist         # then add mcp/build/install/spending-tracker-mcp/bin/spending-tracker-mcp to your client

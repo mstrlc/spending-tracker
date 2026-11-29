@@ -8,6 +8,9 @@ import dev.spendingtracker.shared.api.AccountStatus
 import dev.spendingtracker.shared.api.AccountValue
 import dev.spendingtracker.shared.api.AccountValueSource
 import dev.spendingtracker.shared.api.Merchant
+import dev.spendingtracker.shared.api.OrderMail
+import dev.spendingtracker.shared.api.OrderMailStatus
+import dev.spendingtracker.shared.api.OrderMailbox
 import dev.spendingtracker.shared.api.Trip
 import dev.spendingtracker.shared.api.ApiError
 import dev.spendingtracker.shared.api.Expense
@@ -62,6 +65,10 @@ class SpendingToolsTest {
                 Merchant("m2", "Lidl", null, 1, 80_000, 9, LocalDate(2026, 11, 22)),
                 Merchant("m3", "Albert Heijn", null, 1, 5_000, 1, LocalDate(2025, 6, 2)),
             )))
+            path.endsWith("/order-mail") -> json(ApiJson.encodeToString(OrderMailbox(true, "orders@shop.example", null, "", listOf(
+                OrderMail("om1", "imap", "objednavky@shop.example", "Order 1", "2026-11-28T10:00:00Z", OrderMailStatus.IMPORTED, "", "o1", "Shop order 1", emptyList()),
+                OrderMail("om2", "imap", "forwarding@mail.example", "Confirm forwarding", "2026-11-27T10:00:00Z", OrderMailStatus.UNRECOGNISED, "", null, null, listOf("Your code is 123456")),
+            ))))
             path.endsWith("/trips") -> json(ApiJson.encodeToString(listOf(Trip(TRIP, "Alps", LocalDate(2026, 2, 1), LocalDate(2026, 2, 8), "", 1, 0, 0))))
             path.endsWith("/assets/accounts") ->
                 json(ApiJson.encodeToString(listOf(AccountValue(ACCOUNT, 123_400, AccountValueSource.BANK, LocalDate(2026, 11, 28)))))
@@ -276,6 +283,29 @@ class SpendingToolsTest {
         tool("list_orders").call(JsonObject(emptyMap()))
         assertEquals(null, requests.last().url.parameters["unmatched"])
         assertTrue(tool("list_orders").call(args("unmatched" to "maybe")).isError)
+    }
+
+    @Test
+    fun ordersPassTheBankRowFilter() = runTest {
+        tool("list_orders").call(args("bankRowId" to "r1"))
+        assertEquals("r1", requests.last().url.parameters["bankRowId"])
+    }
+
+    @Test
+    fun mailboxLeavesEmailTextOutUnlessAsked() = runTest {
+        val plain = tool("get_order_mailbox").call(JsonObject(emptyMap()))
+        assertFalse(plain.isError, plain.text)
+        assertEquals("/api/households/$H1/order-mail", requests.last().url.encodedPath)
+        assertFalse("123456" in plain.text)
+        val mails = ApiJson.parseToJsonElement(plain.text).jsonObject["mails"]!!.jsonArray
+        assertEquals(2, mails.size)
+
+        val withText = tool("get_order_mailbox").call(JsonObject(mapOf("includePreview" to JsonPrimitive(true), "status" to JsonPrimitive("unrecognised"))))
+        val only = ApiJson.parseToJsonElement(withText.text).jsonObject["mails"]!!.jsonArray.single().jsonObject
+        assertEquals("om2", only["id"]!!.jsonPrimitive.content)
+        assertTrue("123456" in withText.text)
+
+        assertTrue(tool("get_order_mailbox").call(args("status" to "spam")).isError)
     }
 
     @Test
