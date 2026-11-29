@@ -8,6 +8,6 @@ export function RequireAuth() {
   const location = useLocation();
   if (me.isPending) return <Loading />;
   if (me.isError) return <ErrorText error={me.error} />;
-  if (!me.data) return <Navigate to="/login" replace state={{ from: location.pathname }} />;
+  if (!me.data) return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />;
   return <Outlet />;
 }
