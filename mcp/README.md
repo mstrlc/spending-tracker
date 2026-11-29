@@ -1,9 +1,15 @@
 # Spending Tracker MCP server
 
 A read-only [Model Context Protocol](https://modelcontextprotocol.io) server, so an assistant such as Claude can
-answer questions about a household's spending. It runs on your own machine over stdio and is just another client of
-the API, like the Android app: it reads through the shared client (`dev.spendingtracker.shared.client`) with your
-bearer token, and the API's own checks (login, household membership) apply as for any client.
+answer questions about a household's spending. It runs two ways, with the same tools:
+
+- **Remote, on the server** (`https://<server>/api/mcp`): the API serves it over Streamable HTTP, and you connect
+  by logging in and approving the app on a consent page (OAuth). Nothing to install. See [Remote](#remote).
+- **Local, over stdio**: a launcher on your machine with a session token in its config. See [Local](#local).
+
+Either way it's just another client of the API, like the Android app: the tools read through the shared client
+(`dev.spendingtracker.shared.client`) with the caller's token, and the API's own checks (login, household
+membership) apply as for any client.
 
 ## Tools
 
@@ -24,7 +30,7 @@ All are annotated `readOnlyHint` and only send GET requests (`SpendingApi` has n
 | `list_trips` | Trips with dates, spending and expense count |
 | `list_inbox` | Bank rows: pending ones (the Inbox, with suggestions and split drafts) by default, or decided ones and what they became |
 | `list_merchants` | Merchants with what they add up to and when last used; searchable by name |
-| `get_spending_report` | Spending over any period by category, merchant, account or whose: total, months, breakdowns, a year earlier (largest merchants and newest expenses only, by default) |
+| `get_spending_report` | Spending over any period by category, merchant, account or whose: total, months, breakdowns, a year earlier (largest merchants and newest expenses with their notes only, by default) |
 | `get_recurring` | Subscriptions and regular bills with their health (ok, due, missed, changed), suggestions, monthly cost |
 | `get_debts` | Who owes whom, and what moved it in a period |
 | `list_settlements` | Members paying each other back |
@@ -43,11 +49,8 @@ truncated.
 
 ## Security model
 
-A self-hosted server may face the internet (or sit behind a public hostname with only an IP allowlist in front), so
-the MCP server adds nothing to it:
+Both ways share these:
 
-- **No new endpoint.** The MCP server runs locally and talks to the existing HTTPS API. Nothing about MCP is served by
-  the API, and there's no OAuth flow to expose (a remote connector for claude.ai would need one).
 - **HTTPS only.** `SPENDING_TRACKER_URL` must be `https://`; plain `http://` is refused except to `localhost`, so the
   token never travels in the clear. The URL must be the server's root, with no path, query or credentials.
 - **Read-only in the client.** Only GET requests are made; the tests fail if any tool sends anything else. Reading
@@ -60,12 +63,100 @@ the MCP server adds nothing to it:
 - **Ids that go into a URL path must be UUIDs**, so a model-supplied value like `../..` can't redirect a call to
   another endpoint. Ids in query parameters are encoded, and the API validates them.
 
-Not yet: the token is an ordinary session token (`POST /api/auth/token`), valid 30 days and renewed on use, and the
-API would accept writes from it. A leaked MCP config is therefore a leaked login. Next on this branch: read-only API
-tokens that the server enforces (GET only), with a name, an expiry that doesn't slide, and revocation from the web app.
-Until then, log the token out (`POST /api/auth/logout` with it) when you stop using it, and keep the config file private.
+### Remote: OAuth with read-only tokens
 
-## Running it
+The API is an OAuth 2.1 authorization server as the [MCP authorization spec](https://modelcontextprotocol.io/specification/2025-06-18/basic/authorization)
+asks (`server/.../auth/OAuth.kt`), and `/api/mcp` its only resource (`server/.../mcp/McpRoutes.kt`):
+
+- **Discovery.** `/api/mcp` without a token answers 401 with `WWW-Authenticate: Bearer resource_metadata=…`, pointing
+  at `/.well-known/oauth-protected-resource/api/mcp` (RFC 9728), which names the server's own
+  `/.well-known/oauth-authorization-server` (RFC 8414). The web container's Caddy sends `/.well-known/oauth-*` to the API.
+- **Registration** (`POST /api/oauth/register`, RFC 7591) is open, as MCP clients register themselves, but public
+  clients only (no secrets), **redirect URIs to this computer only** (`http://localhost`, `127.0.0.1`, `[::1]`;
+  any port, RFC 8252), rate limited, at most 200 clients, and registrations nobody approved go after a day. So an
+  approval can only ever hand a code to an app on the machine whose browser approved it.
+- **Consent** is the web app's `/oauth/authorize`: log in (as usual), then see which app asks, where it returns to,
+  and that access is read-only, and Allow or Deny. The page checks the request with the API first and shows any
+  problem itself rather than redirecting (no open redirect). Only a browser session can approve, not an app's token.
+  Every page of the web app refuses to be framed.
+- **Codes** are single use, five minutes, and bound to the redirect URI and a PKCE S256 challenge.
+- **Tokens.** Access tokens last an hour; refresh tokens 30 days and rotate on every use. Only SHA-256 hashes are
+  stored. The API takes an access token for **GET (and HEAD) requests only**, anywhere under `/api`, and refuses
+  anything else with 403 `read_only_token`; it can't approve apps or list them either. Session cookies and session
+  tokens aren't accepted at `/api/mcp`, only these.
+- **Revocation.** Sidebar → Connected apps lists what you approved and disconnects it (its tokens end at once);
+  `POST /api/oauth/revoke` (RFC 7009) does it from the client. Changing your password, or an owner setting it,
+  disconnects every app.
+- **Stateless.** Each POST to `/api/mcp` gets a fresh MCP server and a JSON answer: no MCP sessions to hold or
+  steal, no event stream (GET and DELETE answer 405). A request with an `Origin` other than the app's own is refused.
+- **The tools call the API over loopback** (`http://127.0.0.1:<PORT>`) with the caller's own token, so they get
+  exactly the API's checks, read-only included.
+
+Reachability is the deployment's: on a home server behind a VPN only, so is `/api/mcp`. That suits Claude Code,
+which connects from your own machine. claude.ai, Claude Desktop connectors and the phone app call remote MCP servers
+from Anthropic's cloud, so they'd need `/api/mcp` and the token endpoint reachable from the internet; that's not
+set up, and registration would then also need redirect URIs other than loopback.
+
+### Local: a session token
+
+Not yet: the stdio launcher uses an ordinary session token (`POST /api/auth/token`), valid 30 days and renewed on
+use, and the API would accept writes from it. A leaked MCP config is therefore a leaked login. Prefer the remote
+server; otherwise log the token out (`POST /api/auth/logout` with it) when you stop using it, and keep the config
+file private.
+
+## Remote
+
+Nothing to set up on the server: the API serves `/api/mcp` and the OAuth endpoints, and the web container's Caddy
+routes `/.well-known/oauth-*` to it. Two things must hold:
+
+- `APP_URL` is the address you open the app at (`https://<DOMAIN>` in `deploy/compose.prod.yml`). It's the OAuth
+  issuer and the base of every URL in the metadata, so a wrong one breaks discovery.
+- A reverse proxy in front passes the whole site through, `/.well-known/` included.
+
+### Claude Code
+
+```bash
+claude mcp add --transport http --scope user spending-tracker https://<server>/api/mcp
+```
+
+`--transport http` is needed: without it Claude Code takes the URL for a command to run. `--scope user` makes it
+available in every project. Then run `/mcp`, pick `spending-tracker` and authenticate: your browser opens the app's
+consent page (log in if asked), and Allow sends you back. Claude Code refreshes the token itself. A local-scope entry
+belongs to the folder it was added in, so remove one with `claude mcp remove spending-tracker -s local` from there.
+
+### Other clients
+
+Any MCP client that does the OAuth flow from your own machine works the same way, for example Mistral Vibe's CLI
+(`~/.vibe/config.toml`):
+
+```toml
+[[mcp_servers]]
+name = "spending_tracker"
+transport = "streamable-http"
+url = "https://<server>/api/mcp"
+
+[mcp_servers.auth]
+type = "oauth"
+scopes = ["read"]
+```
+
+then `/mcp login spending_tracker` in Vibe.
+
+### Troubleshooting
+
+- **A connector added in claude.ai, Claude Desktop's connector settings or another cloud service fails** ("Couldn't
+  check the server", 403, or "couldn't register"). Those call the server from the provider's cloud, not from your
+  machine: a server reachable only from home or a VPN refuses them, and registration only takes `localhost` redirect
+  URIs. Use Claude Code (or another local client) instead; see the security model for what opening it up would take.
+- **"Needs authentication"** in `claude mcp list` before the first `/mcp` login is expected: the server answered with
+  its 401 and the address of its metadata.
+- **An app's access is gone** after a password change: changing it (or an owner setting it) disconnects every app.
+  Authenticate again from `/mcp`.
+
+Against a local dev server use `http://localhost:5173/api/mcp` (the web app's address: the OAuth pages live there,
+and Vite proxies `/api` and `/.well-known/oauth-*` to the API).
+
+## Local
 
 Build the launcher (needs a JDK 21+):
 
@@ -98,3 +189,5 @@ root README. Logs go to stderr (warnings only); stdout carries the protocol.
 ```
 
 `SpendingToolsTest` runs the tools against a mock API (`MockEngine`) and checks every request is an authenticated GET.
+The remote side's tests are the server's `OAuthTest` (`./gradlew :server:test --tests '*OAuthTest'`): discovery,
+registration rules, consent, PKCE, rotation, revocation, read-only enforcement and MCP calls end to end.

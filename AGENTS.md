@@ -29,7 +29,7 @@ Read `ARCHITECTURE.md` first: stack, conventions, the data-model decisions and t
 
 ## MCP server
 
-- `mcp/` is a read-only MCP server: a local stdio client of the API through `shared`'s `ApiClient`, with one tool per thing worth asking about (`SpendingTools.kt`) over GET-only calls (`SpendingApi.kt`). `mcp/README.md` has the tools and the security model.
+- `mcp/` is a read-only MCP server: a client of the API through `shared`'s `ApiClient`, with one tool per thing worth asking about (`SpendingTools.kt`) over GET-only calls (`SpendingApi.kt`). It runs locally over stdio, and the API also serves the same tools at `/api/mcp` (Streamable HTTP, stateless) behind its own OAuth server with a consent page and read-only tokens (`server/.../auth/OAuth.kt`, `server/.../mcp/McpRoutes.kt`). `mcp/README.md` has the tools and the security model.
 - **Every new feature should consider an MCP tool.** When a feature adds or changes something a person could ask about (a new list, report or figure), add or extend a tool in the same change, with a test in `SpendingToolsTest`, and list it in `mcp/README.md`. Say in the PR when a feature deliberately has none (settings, admin, plumbing).
 - Tools stay read-only: only GET requests, ids that go into a URL path pass `requireId`, and long lists are capped with `limit` and say when they're truncated. Keep tool output compact: an assistant reads all of it.
 - Response models it uses come from `shared`, so a new endpoint's model must live there (as the conventions require anyway). Test with `./gradlew :mcp:build`; CI's **server** job runs it.
