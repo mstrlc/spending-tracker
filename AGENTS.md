@@ -10,12 +10,12 @@ Read `ARCHITECTURE.md` first: stack, conventions, the data-model decisions and t
 
 ## Working notes
 
-- Commit messages and PR titles follow [Conventional Commits](https://www.conventionalcommits.org): `type(scope): summary`, with `feat`, `fix`, `docs`, `test`, `refactor`, `chore`, `ci`, `build` or `perf`, and the area as the scope (`server`, `web`, `shared`, `android`, `plans`…). Older history predates this.
+- Commit messages and PR titles follow [Conventional Commits](https://www.conventionalcommits.org): `type(scope): summary`, with `feat`, `fix`, `docs`, `test`, `refactor`, `chore`, `ci`, `build` or `perf`, and the area as the scope (`server`, `web`, `shared`, `android`, `mcp`, `plans`…). Older history predates this.
 
 - Run `scripts/dev.sh setup` once per checkout (see "Worktrees" below); it starts Postgres and writes `.claude/launch.json`. Then run the app with its `api` and `web` servers. The API doesn't reload: restart it after server changes. New migrations run on start.
 - After changing API endpoints or models, restart the API, then `scripts/dev.sh gen-api` to regenerate `web/src/api/schema.d.ts` from this checkout's API.
 - Typecheck the web app with `pnpm --dir web exec tsc --noEmit`. Plain `tsc -b` writes `.js` files next to the sources.
-- Tests: `./gradlew build` (Testcontainers, needs Docker) and `pnpm --dir web test`. `./gradlew build` needs the Android SDK (set `ANDROID_HOME`); without it, `./gradlew :server:build :shared:jvmTest` still works. The CI **android** job runs `:shared:allTests` until the `android/` app module exists.
+- Tests: `./gradlew build` (Testcontainers, needs Docker) and `pnpm --dir web test`. `./gradlew build` needs the Android SDK (set `ANDROID_HOME`); without it, `./gradlew :server:build :shared:jvmTest :mcp:build` still works. The CI **android** job runs `:shared:allTests` until the `android/` app module exists.
 - Migrations are append-only (`server/src/main/resources/db/migration/V*.sql`); new household tables need an `audit` trigger.
 - Add shadcn components with `pnpm --dir web dlx shadcn@latest add <name>`. Then check the new files' imports: the CLI has written `import { cn } from "cn"` (and installed an unrelated `cn` package) instead of `@/lib/utils`. Fix the imports and `pnpm --dir web remove cn` if it reappears.
 
@@ -26,6 +26,13 @@ Read `ARCHITECTURE.md` first: stack, conventions, the data-model decisions and t
 - Structure: one package per screen (`login/`, `households/`, `overview/`, `expenses/`, `navigation/`), each screen a `ViewModel` exposing one `StateFlow<UiState>` plus a `Channel` of events. The data layer is interfaces (`data/Contracts.kt`) over the shared repositories, so tests fake them (`android/src/test/.../Fakes.kt`). Every screen gets a ViewModel test; Compose UI tests run on Robolectric.
 - The bearer token sits in DataStore encrypted with a Tink key from the Android Keystore (`data/EncryptedTokenStore.kt`); the server URL is remembered in `data/ServerUrlStore.kt` (default `http://10.0.2.2:8080`). Debug builds allow cleartext to 10.0.2.2/localhost via `src/debug/res/xml/network_security_config.xml`; release is HTTPS-only and the login screen refuses `http://`.
 - Web UI conventions (which components, `ui.tsx` helpers, confirm dialogs, the side panel) are under "Web UI" in `ARCHITECTURE.md`.
+
+## MCP server
+
+- `mcp/` is a read-only MCP server: a local stdio client of the API through `shared`'s `ApiClient`, with one tool per thing worth asking about (`SpendingTools.kt`) over GET-only calls (`SpendingApi.kt`). `mcp/README.md` has the tools and the security model.
+- **Every new feature should consider an MCP tool.** When a feature adds or changes something a person could ask about (a new list, report or figure), add or extend a tool in the same change, with a test in `SpendingToolsTest`, and list it in `mcp/README.md`. Say in the PR when a feature deliberately has none (settings, admin, plumbing).
+- Tools stay read-only: only GET requests, ids that go into a URL path pass `requireId`, and long lists are capped with `limit` and say when they're truncated. Keep tool output compact: an assistant reads all of it.
+- Response models it uses come from `shared`, so a new endpoint's model must live there (as the conventions require anyway). Test with `./gradlew :mcp:build`; CI's **server** job runs it.
 
 ## Worktrees
 
