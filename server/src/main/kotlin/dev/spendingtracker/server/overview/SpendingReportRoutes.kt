@@ -38,6 +38,8 @@ import org.jetbrains.exposed.v1.core.JoinType
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.between
 import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.core.inList
+import org.jetbrains.exposed.v1.core.neq
 import org.jetbrains.exposed.v1.core.min
 import org.jetbrains.exposed.v1.core.notInList
 import org.jetbrains.exposed.v1.jdbc.select
@@ -176,6 +178,12 @@ fun Route.spendingReportRoutes() = route("/spending-report") {
                 ReportMerchant(id?.toString(), id?.let(names::get).orEmpty(), group.sumOf { it.amountMinor }, group.distinctCount())
             }.sortedByDescending { it.amountMinor }
 
+            // What people wrote on each expense, so a reader can tell what it was for (as the Expenses page shows).
+            val notes = parts.mapNotNull { it.expenseId }.distinct().chunked(1000).flatMap { ids ->
+                Expenses.select(Expenses.id, Expenses.notes)
+                    .where { (Expenses.householdId eq householdId) and (Expenses.id inList ids) and (Expenses.notes neq "") }
+                    .map { it[Expenses.id] to it[Expenses.notes] }
+            }.toMap()
             val expenses = parts.groupBy { it.expenseId }.values
                 .map { group ->
                     val first = group.first()
@@ -186,6 +194,7 @@ fun Route.spendingReportRoutes() = route("/spending-report") {
                         categoryIds = group.sortedByDescending { it.amountMinor }.map { it.categoryId?.toString() }.distinct(),
                         accountId = first.accountId?.toString(),
                         amountMinor = group.sumOf { it.amountMinor },
+                        notes = first.expenseId?.let(notes::get).orEmpty(),
                     )
                 }
                 .sortedWith(compareByDescending<ReportExpense> { it.date }.thenBy { it.expenseId })

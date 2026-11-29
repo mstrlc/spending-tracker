@@ -57,6 +57,7 @@ class SpendingReportTest {
                 ExpenseInput(
                     LocalDate(2026, 2, 5), 1_000, "Rossmann",
                     lines = listOf(ExpenseLineInput(haircut.id, 300), ExpenseLineInput(food.id, 700)),
+                    notes = "Clippers and snacks",
                 )
             )
         }
@@ -76,6 +77,9 @@ class SpendingReportTest {
         assertEquals(LocalDate(2025, 1, 1), haircuts.previous!!.from)
         assertEquals(listOf("Barber", "Rossmann"), haircuts.merchants.map { it.name })
         assertEquals(300, haircuts.expenses.single { it.merchant == "Rossmann" }.amountMinor)
+        // What the expense was for comes along; none is empty.
+        assertEquals("Clippers and snacks", haircuts.expenses.single { it.merchant == "Rossmann" }.notes)
+        assertEquals("", haircuts.expenses.first { it.merchant == "Barber" }.notes)
 
         // A top-level category takes in its subcategories and breaks down into them.
         val care2026 = report("from=2026-01-01&categoryId=${care.id}")
