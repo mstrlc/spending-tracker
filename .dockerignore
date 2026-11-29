@@ -8,6 +8,7 @@
 !build.gradle.kts
 !shared
 !server
+!mcp
 **/build
 **/.gradle
 **/.kotlin

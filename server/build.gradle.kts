@@ -25,6 +25,9 @@ application {
 
 dependencies {
     implementation(project(":shared"))
+    // The MCP tools, served over HTTP at /api/mcp (see mcp/README.md).
+    implementation(project(":mcp"))
+    implementation(libs.mcp.kotlin.sdk.server)
 
     implementation(libs.ktor.server.core)
     implementation(libs.ktor.server.netty)

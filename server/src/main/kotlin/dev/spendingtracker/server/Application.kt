@@ -3,7 +3,16 @@ package dev.spendingtracker.server
 import dev.spendingtracker.server.auth.AUTH_RATE_LIMIT
 import dev.spendingtracker.server.auth.SESSION_AUTH
 import dev.spendingtracker.server.auth.UserPrincipal
+import dev.spendingtracker.server.auth.OAuthServer
 import dev.spendingtracker.server.auth.authRoutes
+import dev.spendingtracker.server.auth.mcpBearer
+import dev.spendingtracker.server.auth.oauthMetadataRoutes
+import dev.spendingtracker.server.auth.oauthRoutes
+import dev.spendingtracker.server.mcp.McpAwareJsonConverter
+import dev.spendingtracker.server.mcp.mcpRoutes
+import io.ktor.http.ContentType
+import io.ktor.client.engine.HttpClientEngine
+import io.ktor.client.engine.java.Java
 import dev.spendingtracker.server.auth.sessionCookie
 import dev.spendingtracker.server.bank.BankSetup
 import dev.spendingtracker.server.bank.BankSync
@@ -83,6 +92,9 @@ fun main() {
             orderMail = config.orderMail?.let {
                 OrderMailSetup(ImapOrderMailSource(it.imap), it.householdId, it.every, it.lookback)
             },
+            appUrl = config.appUrl,
+            // The MCP tools read through this same API, over loopback.
+            mcpApiUrl = "http://127.0.0.1:${config.port}",
         )
     }.start(wait = true)
 }
@@ -100,7 +112,14 @@ fun Application.module(
     signupOpen: Boolean = true,
     behindProxy: Boolean = false,
     orderMail: OrderMailSetup? = null,
+    /** Where the web app is served: the OAuth issuer and the MCP resource live under it. */
+    appUrl: String = "http://localhost:5173",
+    mcpApiUrl: String = "http://127.0.0.1:8080",
+    /** The HTTP engine the MCP tools reach the API with; tests pass the test client's. */
+    mcpEngine: (() -> HttpClientEngine)? = null,
 ) {
+    val oauth = OAuthServer(appUrl.trimEnd('/'))
+    val loopbackEngine by lazy { mcpEngine?.invoke() ?: Java.create() }
     market = Market(marketData)
     this.orderParsers = orderParsers
     orderMailer = orderMail?.let { OrderMailer(it, { this.orderParsers }) }
@@ -138,9 +157,12 @@ fun Application.module(
     // Before anything reads the client address (the auth rate limit, call logging).
     if (behindProxy) install(XForwardedHeaders)
     install(CallLogging)
-    install(ContentNegotiation) { json(apiJson) }
+    install(ContentNegotiation) { register(ContentType.Application.Json, McpAwareJsonConverter(apiJson)) }
     install(StatusPages) { apiErrors() }
-    install(Authentication) { sessionCookie(secureCookies) }
+    install(Authentication) {
+        sessionCookie(secureCookies)
+        mcpBearer(oauth.resourceMetadataUrl)
+    }
     install(RateLimit) {
         register(AUTH_RATE_LIMIT) {
             rateLimiter(limit = 20, refillPeriod = 1.minutes)
@@ -180,6 +202,7 @@ fun Application.module(
     }
 
     routing {
+        oauthMetadataRoutes(oauth)
         route("/api") {
             intercept(ApplicationCallPipeline.Call) {
                 val call = context
@@ -190,6 +213,8 @@ fun Application.module(
             healthRoutes(dataSource)
             authRoutes(secureCookies, signupOpen)
             inviteLinkRoutes()
+            oauthRoutes(oauth)
+            mcpRoutes(mcpApiUrl, { loopbackEngine }, oauth.issuer)
             authenticate(SESSION_AUTH) {
                 householdRoutes()
                 securityRoutes()

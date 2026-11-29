@@ -142,6 +142,7 @@ fun Route.authRoutes(secureCookies: Boolean, signupOpen: Boolean = true) = route
                 val hash = Passwords.hash(body.newPassword)
                 dbQuery { Users.update({ Users.id eq userId }) { it[passwordHash] = hash } }
                 SessionStore.deleteAllFor(userId, keepToken = call.sessionToken())
+                OAuthTokenStore.revokeAllFor(userId)
                 call.respond(HttpStatusCode.NoContent)
             }
         }

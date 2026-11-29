@@ -85,6 +85,9 @@ class ApiClient(
     suspend inline fun delete(path: String, crossinline config: HttpRequestBuilder.() -> Unit = {}) =
         execute({ delete(path, config) }) { }
 
+    /** Releases the HTTP client. An engine passed in stays open: whoever made it closes it. */
+    fun close() = http.close()
+
     /** For POST endpoints with no response body (204), like logout. */
     suspend inline fun postNoContent(path: String, crossinline config: HttpRequestBuilder.() -> Unit = {}) =
         execute({ post(path, config) }) { }

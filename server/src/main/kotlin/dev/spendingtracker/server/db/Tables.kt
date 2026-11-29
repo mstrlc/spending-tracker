@@ -595,3 +595,40 @@ object RecurringPayments : Table("recurring_payments") {
     val updatedAt = timestamp("updated_at").defaultExpression(CurrentTimestamp)
     override val primaryKey = PrimaryKey(id)
 }
+
+/** V52: OAuth clients for the remote MCP endpoint, registered by the clients themselves (RFC 7591). */
+object OAuthClients : Table("oauth_clients") {
+    val id = text("id")
+    val name = text("name")
+    val redirectUris = array<String>("redirect_uris")
+    val createdAt = timestamp("created_at").defaultExpression(CurrentTimestamp)
+    override val primaryKey = PrimaryKey(id)
+}
+
+/** V52: a user's approval of an OAuth client; its codes and tokens go with it. */
+object OAuthGrants : Table("oauth_grants") {
+    val id = uuid("id")
+    val userId = uuid("user_id")
+    val clientId = text("client_id").references(OAuthClients.id)
+    val createdAt = timestamp("created_at").defaultExpression(CurrentTimestamp)
+    val lastUsedAt = timestamp("last_used_at").nullable()
+    override val primaryKey = PrimaryKey(id)
+}
+
+object OAuthCodes : Table("oauth_codes") {
+    val codeHash = binary("code_hash")
+    val grantId = uuid("grant_id").references(OAuthGrants.id)
+    val redirectUri = text("redirect_uri")
+    val codeChallenge = text("code_challenge")
+    val expiresAt = timestamp("expires_at")
+    override val primaryKey = PrimaryKey(codeHash)
+}
+
+object OAuthTokens : Table("oauth_tokens") {
+    val tokenHash = binary("token_hash")
+    val grantId = uuid("grant_id").references(OAuthGrants.id)
+    /** "access" or "refresh". */
+    val kind = text("kind")
+    val expiresAt = timestamp("expires_at")
+    override val primaryKey = PrimaryKey(tokenHash)
+}

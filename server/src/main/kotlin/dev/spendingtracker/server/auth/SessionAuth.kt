@@ -2,6 +2,8 @@ package dev.spendingtracker.server.auth
 
 import dev.spendingtracker.shared.api.ApiError
 import io.ktor.http.Cookie
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.auth.HttpAuthHeader
 import io.ktor.http.auth.parseAuthorizationHeader
@@ -10,6 +12,8 @@ import io.ktor.server.application.ApplicationCall
 import io.ktor.server.auth.AuthenticationConfig
 import io.ktor.server.auth.AuthenticationFailedCause
 import io.ktor.server.auth.principal
+import io.ktor.server.request.httpMethod
+import io.ktor.server.response.header
 import io.ktor.server.response.respond
 import kotlin.time.Clock
 import kotlin.uuid.Uuid
@@ -18,7 +22,8 @@ const val SESSION_AUTH = "session"
 private const val COOKIE_NAME = "sid"
 private const val CHALLENGE_KEY = "SessionAuth"
 
-data class UserPrincipal(val userId: Uuid)
+/** [readOnly] for an OAuth app's token: it may only make GET requests. */
+data class UserPrincipal(val userId: Uuid, val readOnly: Boolean = false)
 
 val ApplicationCall.userId: Uuid
     get() = principal<UserPrincipal>()?.userId ?: error("Route is not inside authenticate(SESSION_AUTH)")
@@ -30,18 +35,54 @@ fun AuthenticationConfig.sessionCookie(secureCookies: Boolean) {
             val bearer = context.call.bearerToken()
             val token = bearer ?: context.call.request.cookies[COOKIE_NAME]
             val session = token?.let { SessionStore.find(it) }
-            if (session == null) {
-                context.challenge(CHALLENGE_KEY, AuthenticationFailedCause.NoCredentials) { challenge, call ->
+            // An OAuth app's token (from /api/oauth/token) reads, and nothing else.
+            val appUser = if (session == null && bearer != null) OAuthTokenStore.findAccess(bearer) else null
+            when {
+                session != null -> {
+                    // Keep the cookie's lifetime in step with a renewed session; a bearer token
+                    // is held by the client, so renewing must not set a cookie for it.
+                    if (bearer == null) {
+                        context.call.setSessionCookie(token, secureCookies, (session.expiresAt - Clock.System.now()).inWholeSeconds)
+                    }
+                    context.principal(UserPrincipal(session.userId))
+                }
+                appUser != null && context.call.request.httpMethod !in READ_METHODS ->
+                    context.challenge(CHALLENGE_KEY, AuthenticationFailedCause.Error("read_only_token")) { challenge, call ->
+                        call.respond(HttpStatusCode.Forbidden, ApiError("read_only_token", "This app's access is read-only."))
+                        challenge.complete()
+                    }
+                appUser != null -> context.principal(UserPrincipal(appUser, readOnly = true))
+                else -> context.challenge(CHALLENGE_KEY, AuthenticationFailedCause.NoCredentials) { challenge, call ->
                     call.respond(HttpStatusCode.Unauthorized, ApiError("unauthorized", "Log in to continue."))
                     challenge.complete()
                 }
+            }
+        }
+    }
+}
+
+private val READ_METHODS = setOf(HttpMethod.Get, HttpMethod.Head)
+
+const val MCP_AUTH = "mcp"
+
+/**
+ * `/api/mcp` takes OAuth access tokens only. Without one it answers 401 with the RFC 9728 pointer to the
+ * resource metadata, which is how an MCP client discovers where to log in.
+ */
+fun AuthenticationConfig.mcpBearer(resourceMetadataUrl: String) {
+    provider(MCP_AUTH) {
+        authenticate { context ->
+            val bearer = context.call.bearerToken()
+            val userId = bearer?.let { OAuthTokenStore.findAccess(it) }
+            if (userId != null) {
+                context.principal(UserPrincipal(userId, readOnly = true))
             } else {
-                // Keep the cookie's lifetime in step with a renewed session; a bearer token
-                // is held by the client, so renewing must not set a cookie for it.
-                if (bearer == null) {
-                    context.call.setSessionCookie(token, secureCookies, (session.expiresAt - Clock.System.now()).inWholeSeconds)
+                context.challenge("McpBearer", AuthenticationFailedCause.NoCredentials) { challenge, call ->
+                    val error = if (bearer != null) ", error=\"invalid_token\"" else ""
+                    call.response.header(HttpHeaders.WWWAuthenticate, "Bearer resource_metadata=\"$resourceMetadataUrl\"$error")
+                    call.respond(HttpStatusCode.Unauthorized, ApiError("unauthorized", "Connect this app to your account first."))
+                    challenge.complete()
                 }
-                context.principal(UserPrincipal(session.userId))
             }
         }
     }

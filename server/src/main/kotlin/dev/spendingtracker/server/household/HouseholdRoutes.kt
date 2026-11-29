@@ -2,6 +2,7 @@ package dev.spendingtracker.server.household
 
 import dev.spendingtracker.server.account.accountRoutes
 import dev.spendingtracker.server.activity.activityRoutes
+import dev.spendingtracker.server.auth.OAuthTokenStore
 import dev.spendingtracker.server.auth.Passwords
 import dev.spendingtracker.server.auth.SessionStore
 import dev.spendingtracker.server.auth.userId
@@ -292,6 +293,7 @@ fun Route.householdRoutes() = route("/households") {
             val hash = Passwords.hash(input.newPassword)
             dbQuery { Users.update({ Users.id eq target }) { it[passwordHash] = hash } }
             SessionStore.deleteAllFor(target)
+            OAuthTokenStore.revokeAllFor(target)
             call.respond(HttpStatusCode.NoContent)
         }
 
