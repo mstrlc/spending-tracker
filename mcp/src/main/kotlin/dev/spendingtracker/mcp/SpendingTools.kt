@@ -1,18 +1,28 @@
 package dev.spendingtracker.mcp
 
 import dev.spendingtracker.shared.ApiJson
+import dev.spendingtracker.shared.api.ActivityEntity
 import dev.spendingtracker.shared.client.ApiException
 import kotlinx.coroutines.CancellationException
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
 import kotlinx.datetime.yearMonth
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 
 /** A tool's input was unusable; the message goes back to the model as the tool's error. */
 class ToolInputException(message: String) : Exception(message)
@@ -44,12 +54,19 @@ suspend fun SpendingTool.call(arguments: JsonObject): ToolOutcome = try {
     ToolOutcome("Couldn't reach the spending tracker: ${e.message ?: e::class.simpleName}", isError = true)
 }
 
-private const val DEFAULT_EXPENSE_LIMIT = 200
-private const val MAX_EXPENSE_LIMIT = 2_000
+private const val DEFAULT_LIMIT = 200
+private const val MAX_LIMIT = 2_000
+private const val DEFAULT_ACTIVITY = 50
+private const val DEFAULT_REPORT_MERCHANTS = 25
+private const val DEFAULT_REPORT_EXPENSES = 20
+private const val MAX_ACTIVITY = 200
+
+/** What the activity log can be filtered to (the API's ActivityEntity). */
+private val ACTIVITY_ENTITIES = ActivityEntity.entries.map { ApiJson.encodeToJsonElement(it).jsonPrimitive.content }
 
 /**
  * The read-only tools. Amounts are integer minor units of the currency named next to them (the household's
- * currency unless an expense says otherwise), as the API returns them. [today] decides default months and ranges.
+ * currency unless a row says otherwise), as the API returns them. [today] decides default months and ranges.
  */
 class SpendingTools(private val api: SpendingApi, private val today: () -> LocalDate) {
     val all: List<SpendingTool> = listOf(
@@ -87,41 +104,36 @@ class SpendingTools(private val api: SpendingApi, private val today: () -> Local
             name = "list_expenses",
             title = "List expenses",
             description = "Expenses newest first within an inclusive date range, optionally in one category " +
-                "(subcategories included), account or merchant. Each has its date, amountMinor (household currency; " +
-                "negative for a refund, with refundOfId), originalAmountMinor/originalCurrency when paid in another " +
-                "currency, merchant, categoryId, accountId, paidByUserId (whose expense it is; null = joint, or " +
-                "split lines that differ), lines, refundedMinor and notes. Use list_categories, list_accounts and " +
-                "list_members to turn ids into names.",
+                "(subcategories included), account, merchant or trip. Each has its date, amountMinor (household " +
+                "currency; negative for a refund, with refundOfId), originalAmountMinor/originalCurrency when paid in " +
+                "another currency, merchant, categoryId, accountId, paidByUserId (whose expense it is; null = joint, " +
+                "or split lines that differ), tripId, lines, refundedMinor and notes. Use list_categories, " +
+                "list_accounts and list_members to turn ids into names.",
             properties = props {
                 householdId()
-                string("from", "Inclusive start date, YYYY-MM-DD; defaults to the first day of this month")
-                string("to", "Inclusive end date, YYYY-MM-DD; defaults to today")
+                string("from", "Inclusive start date, YYYY-MM-DD; defaults to the first day of this month (no limit with tripId)")
+                string("to", "Inclusive end date, YYYY-MM-DD; defaults to today (no limit with tripId)")
                 string("categoryId", "Only this category and its subcategories")
                 string("accountId", "Only expenses paid from this account")
                 string("merchantId", "Only this merchant")
-                integer("limit", "At most this many expenses (default $DEFAULT_EXPENSE_LIMIT, max $MAX_EXPENSE_LIMIT)")
+                string("tripId", "Only expenses filed under this trip (from list_trips), whatever their date")
+                limit()
             },
         ) { args ->
-            val to = args.string("to")?.let { parseDate(it, "to") } ?: today()
-            val from = args.string("from")?.let { parseDate(it, "from") } ?: to.yearMonth.firstDay
-            if (from > to) throw ToolInputException("from ($from) is after to ($to)")
-            val limit = args.int("limit") ?: DEFAULT_EXPENSE_LIMIT
-            if (limit !in 1..MAX_EXPENSE_LIMIT) throw ToolInputException("limit must be between 1 and $MAX_EXPENSE_LIMIT")
+            val tripId = args.string("tripId")
+            // A trip's expenses can fall outside its dates (a booking paid ahead), so a trip has no default range.
+            val to = args.date("to") ?: if (tripId == null) today() else null
+            val from = args.date("from") ?: if (tripId == null) to!!.yearMonth.firstDay else null
+            if (from != null && to != null) checkRange(from, to)
+            val limit = args.limit()
             val expenses = api.expenses(
                 household(args), from, to,
                 categoryId = args.string("categoryId"),
                 accountId = args.string("accountId"),
                 merchantId = args.string("merchantId"),
+                tripId = tripId,
             )
-            val shown = expenses.take(limit)
-            buildJsonObject {
-                put("from", from.toString())
-                put("to", to.toString())
-                put("count", shown.size)
-                // Says when there's more, so the model narrows the range instead of summing a partial list.
-                put("truncated", expenses.size > shown.size)
-                put("expenses", ApiJson.encodeToJsonElement(shown))
-            }.toString()
+            listed("expenses", expenses, limit, from, to)
         },
         SpendingTool(
             name = "list_categories",
@@ -134,14 +146,347 @@ class SpendingTools(private val api: SpendingApi, private val today: () -> Local
             name = "list_accounts",
             title = "List accounts",
             description = "The household's money accounts: id, name, kind (bank, savings, credit_card, cash, other), " +
-                "ownerUserId (null = joint), status (active or closed) and IBAN.",
+                "ownerUserId (null = joint), status (active or closed) and IBAN. get_balances says what they hold.",
             properties = props { householdId() },
         ) { args -> ApiJson.encodeToString(api.accounts(household(args))) },
+        SpendingTool(
+            name = "list_income",
+            title = "List income",
+            description = "Income newest first whose month earned falls in an inclusive date range, optionally of " +
+                "one category, account or recipient. Each has its date (when it arrived), earnedMonth, amountMinor, " +
+                "source, kind (earning, or deduction such as tax withheld, with deductedFromId), deductedMinor (an " +
+                "earning's deductions), categoryId, accountId, recipientUserId and notes.",
+            properties = props {
+                householdId()
+                string("from", "Inclusive start, YYYY-MM-DD, matched against the month earned; defaults to the first day of this month")
+                string("to", "Inclusive end, YYYY-MM-DD, matched against the month earned; defaults to today")
+                string("categoryId", "Only this category")
+                string("accountId", "Only income paid into this account")
+                string("recipientUserId", "Only this member's income")
+                limit()
+            },
+        ) { args ->
+            val to = args.date("to") ?: today()
+            val from = args.date("from") ?: to.yearMonth.firstDay
+            checkRange(from, to)
+            val limit = args.limit()
+            val income = api.income(
+                household(args), from, to,
+                categoryId = args.string("categoryId"),
+                accountId = args.string("accountId"),
+                recipientUserId = args.string("recipientUserId"),
+            )
+            listed("income", income, limit, from, to)
+        },
+        SpendingTool(
+            name = "get_balances",
+            title = "Account balances",
+            description = "What each money account holds today: valueMinor (null when it can't be worked out), " +
+                "source (the bank's latest balance, or worked out from a balance check plus what the ledger recorded " +
+                "since), asOf, and followedByAssetId when an asset tracks the account (so it isn't counted twice). " +
+                "With accountId, also that account's balance checks, newest first.",
+            properties = props {
+                householdId()
+                string("accountId", "One account, with its balance checks")
+            },
+        ) { args ->
+            val householdId = household(args)
+            val accountId = args.string("accountId")?.let(::requireId)
+            val accounts = api.accounts(householdId).associateBy { it.id }
+            val values = api.accountValues(householdId).filter { accountId == null || it.accountId == accountId }
+            if (accountId != null && values.isEmpty()) throw ToolInputException("No account $accountId; see list_accounts")
+            buildJsonObject {
+                put("balances", buildJsonArray {
+                    for (value in values) {
+                        val account = accounts[value.accountId]
+                        add(buildJsonObject {
+                            put("accountId", value.accountId)
+                            put("name", account?.name)
+                            put("kind", account?.kind?.let { ApiJson.encodeToJsonElement(it) } ?: JsonNull)
+                            put("status", account?.status?.let { ApiJson.encodeToJsonElement(it) } ?: JsonNull)
+                            put("ownerUserId", account?.ownerUserId)
+                            put("valueMinor", value.valueMinor)
+                            put("source", ApiJson.encodeToJsonElement(value.source))
+                            put("asOf", value.asOf?.toString())
+                            put("followedByAssetId", value.followedByAssetId)
+                        })
+                    }
+                })
+                if (accountId != null) put("checks", ApiJson.encodeToJsonElement(api.balanceChecks(householdId, accountId)))
+            }.toString()
+        },
+        SpendingTool(
+            name = "list_assets",
+            title = "Assets and net worth",
+            description = "Holdings (funds, stocks, bonds, crypto, savings, pension schemes, receivables, vehicles, " +
+                "property) and liabilities (loans, card debt), each with what was put in (contributedMinor), what " +
+                "it's worth (valueMinor, valuedOn, from market prices or valuations), gainMinor and annualReturn " +
+                "(money-weighted, null under 30 days); liabilities carry borrowedMinor and repaidMinor. The summary " +
+                "totals assets, liabilities, accounts no asset follows, net worth, fees and the overall return, as of today.",
+            properties = props { householdId() },
+        ) { args ->
+            val householdId = household(args)
+            buildJsonObject {
+                put("summary", ApiJson.encodeToJsonElement(api.assetSummary(householdId)))
+                put("assets", ApiJson.encodeToJsonElement(api.assets(householdId)))
+            }.toString()
+        },
+        SpendingTool(
+            name = "get_asset_history",
+            title = "Asset history",
+            description = "Month-end points since the first contribution, then today: contributedMinor and valueMinor " +
+                "of all holdings (or one), and for the whole household accountsMinor, what the accounts no holding " +
+                "follows held (null where it can't be worked out).",
+            properties = props {
+                householdId()
+                string("assetId", "Only this holding (from list_assets)")
+            },
+        ) { args -> ApiJson.encodeToString(api.assetHistory(household(args), args.string("assetId"))) },
+        SpendingTool(
+            name = "list_trips",
+            title = "List trips",
+            description = "Trips: id, name, start and end dates, notes, spentMinor and expenseCount. Pass a trip's " +
+                "id to list_expenses as tripId for what was spent on it.",
+            properties = props { householdId() },
+        ) { args -> ApiJson.encodeToString(api.trips(household(args))) },
+        SpendingTool(
+            name = "list_inbox",
+            title = "Inbox (bank rows)",
+            description = "Bank rows newest first. Pending ones are the Inbox, waiting to be filed, each with the " +
+                "app's suggestion (what record it would become and why) and any prepared split draft; decided ones " +
+                "say what they became (outcome: expense, income, transfer, settlement, contribution or skipped, " +
+                "outcomeLabel, the linked id) and whether filed automatically. Rows carry date, amountMinor and " +
+                "currency, counterparty, the bank's text and message, and accountId and feedId.",
+            properties = props {
+                householdId()
+                string("status", "pending (default: the Inbox), decided or all")
+                string("feedId", "Only rows of this bank feed")
+                string("from", "Inclusive start date, YYYY-MM-DD")
+                string("to", "Inclusive end date, YYYY-MM-DD")
+                limit()
+            },
+        ) { args ->
+            val status = args.string("status") ?: "pending"
+            if (status !in setOf("pending", "decided", "all")) throw ToolInputException("status must be pending, decided or all")
+            val from = args.date("from")
+            val to = args.date("to")
+            if (from != null && to != null) checkRange(from, to)
+            val limit = args.limit()
+            val rows = api.bankRows(household(args), status, args.string("feedId"), from, to)
+            listed("rows", rows, limit, from, to)
+        },
+        SpendingTool(
+            name = "list_merchants",
+            title = "List merchants",
+            description = "The household's merchants by name: id, name, defaultCategoryId, spentMinor (what their " +
+                "expenses add up to), expenseCount and lastDate. Use an id with list_expenses or get_spending_report.",
+            properties = props {
+                householdId()
+                string("query", "Only merchants whose name contains this, ignoring case")
+                limit()
+            },
+        ) { args ->
+            val query = args.string("query")
+            val limit = args.limit()
+            val merchants = api.merchants(household(args)).filter { query == null || it.name.contains(query, ignoreCase = true) }
+            listed("merchants", merchants, limit, from = null, to = null)
+        },
+        SpendingTool(
+            name = "get_spending_report",
+            title = "Spending report",
+            description = "Spending added up over a period, optionally narrowed to a category (subcategories " +
+                "included), merchant, account or whose, with categories left out: the total, count, average month, " +
+                "month by month, and breakdowns by category and merchant. Refunds count in their original's month " +
+                "and category; the same period a year earlier when known; and what went into assets. Includes the " +
+                "largest merchants and newest expenses only (merchantLimit, expenseLimit). Prefer this to summing list_expenses.",
+            properties = props {
+                householdId()
+                string("from", "Inclusive start, YYYY-MM-DD; defaults to where the ledger starts")
+                string("to", "Inclusive end, YYYY-MM-DD; defaults to today")
+                string("categoryId", "A category's id, or `none` for uncategorized spending")
+                stringArray("excludeCategoryIds", "Categories to leave out, with their subcategories")
+                string("merchantId", "A merchant's id, or `none` for expenses without one")
+                string("accountId", "Only spending paid from this account")
+                string("whose", "`joint` or a member's user id, by whose each expense or line is")
+                integer("merchantLimit", "Largest merchants to include (default $DEFAULT_REPORT_MERCHANTS, max 500)")
+                integer("expenseLimit", "Newest matching expenses to include (default $DEFAULT_REPORT_EXPENSES, max 500)")
+            },
+        ) { args ->
+            val from = args.date("from")
+            val to = args.date("to")
+            if (from != null && to != null) checkRange(from, to)
+            val merchantLimit = args.int("merchantLimit") ?: DEFAULT_REPORT_MERCHANTS
+            val expenseLimit = args.int("expenseLimit") ?: DEFAULT_REPORT_EXPENSES
+            if (merchantLimit !in 0..500 || expenseLimit !in 0..500) {
+                throw ToolInputException("merchantLimit and expenseLimit must be between 0 and 500")
+            }
+            val report = api.spendingReport(
+                household(args), from, to, today(),
+                categoryId = args.string("categoryId"),
+                excludeCategoryIds = args.strings("excludeCategoryIds"),
+                merchantId = args.string("merchantId"),
+                accountId = args.string("accountId"),
+                whose = args.string("whose"),
+            )
+            // The web page lists up to 500 expenses and every merchant; a model mostly needs the totals, so the long
+            // lists are cut, saying so. (count is still every expense counted.)
+            val trimmed = report.copy(merchants = report.merchants.take(merchantLimit), expenses = report.expenses.take(expenseLimit))
+            JsonObject(
+                ApiJson.encodeToJsonElement(trimmed).jsonObject + mapOf(
+                    "merchantsTruncated" to JsonPrimitive(report.merchants.size > trimmed.merchants.size),
+                    "expensesTruncated" to JsonPrimitive(report.count > trimmed.expenses.size),
+                ),
+            ).toString()
+        },
+        SpendingTool(
+            name = "get_recurring",
+            title = "Recurring payments",
+            description = "Subscriptions and regular bills as of today: each confirmed payment's expected amount and " +
+                "interval, health (ok, due, missed, changed when the latest charge is over 5% off, upcoming, " +
+                "inactive), last and next due dates, last charge and missed dates; merchants that look recurring " +
+                "but aren't confirmed (suggestions); and monthlyMinor, what the active ones cost a month.",
+            properties = props { householdId() },
+        ) { args -> ApiJson.encodeToString(api.recurring(household(args), today())) },
+        SpendingTool(
+            name = "get_debts",
+            title = "Who owes whom",
+            description = "Debts between members after every expense and settlement so far (balances), and what " +
+                "moved them between from and to (entries); for a household that pays from a joint pot, what each " +
+                "member put in and what's left. A debt arises when an expense is one member's or shared but paid " +
+                "from another's account; settlements pay debts back.",
+            properties = props {
+                householdId()
+                string("from", "Inclusive start date of the entries, YYYY-MM-DD")
+                string("to", "Inclusive end date of the entries, YYYY-MM-DD")
+            },
+        ) { args ->
+            val from = args.date("from")
+            val to = args.date("to")
+            if (from != null && to != null) checkRange(from, to)
+            ApiJson.encodeToString(api.debts(household(args), from, to))
+        },
+        SpendingTool(
+            name = "list_settlements",
+            title = "List settlements",
+            description = "Settlements newest first: one member paying another back (date, fromUserId, toUserId, " +
+                "amountMinor, notes).",
+            properties = props {
+                householdId()
+                string("from", "Inclusive start date, YYYY-MM-DD")
+                string("to", "Inclusive end date, YYYY-MM-DD")
+                limit()
+            },
+        ) { args ->
+            val from = args.date("from")
+            val to = args.date("to")
+            if (from != null && to != null) checkRange(from, to)
+            val limit = args.limit()
+            listed("settlements", api.settlements(household(args), from, to), limit, from, to)
+        },
+        SpendingTool(
+            name = "list_split_rules",
+            title = "Split rules",
+            description = "How shared expenses are split between members: the household default and per-category " +
+                "rules, each with its shares and the date it applies from (latest first).",
+            properties = props { householdId() },
+        ) { args -> ApiJson.encodeToString(api.splitRules(household(args))) },
+        SpendingTool(
+            name = "list_transfers",
+            title = "List transfers",
+            description = "Money moved between the household's own accounts, newest first: date, amountMinor, " +
+                "fromAccountId, toAccountId, notes and the bank rows it was made from. Not spending or income.",
+            properties = props {
+                householdId()
+                string("from", "Inclusive start date, YYYY-MM-DD; defaults to the first day of this month")
+                string("to", "Inclusive end date, YYYY-MM-DD; defaults to today")
+                string("accountId", "Only transfers from or to this account")
+                limit()
+            },
+        ) { args ->
+            val to = args.date("to") ?: today()
+            val from = args.date("from") ?: to.yearMonth.firstDay
+            checkRange(from, to)
+            val limit = args.limit()
+            listed("transfers", api.transfers(household(args), from, to, args.string("accountId")), limit, from, to)
+        },
+        SpendingTool(
+            name = "list_orders",
+            title = "E-shop orders",
+            description = "E-shop orders read from order emails, newest first: shop, number, date, total, merchant, " +
+                "items (name, quantity, amount, category and whose), the bank row and expense that paid it, and for " +
+                "unmatched ones the rows it could be.",
+            properties = props {
+                householdId()
+                boolean("unmatched", "Only orders no bank row is matched to yet")
+                string("expenseId", "Only orders paid by this expense")
+                limit()
+            },
+        ) { args ->
+            val limit = args.limit()
+            val orders = api.orders(household(args), args.bool("unmatched") ?: false, args.string("expenseId"))
+            listed("orders", orders, limit, from = null, to = null)
+        },
+        SpendingTool(
+            name = "get_asset_details",
+            title = "Asset details",
+            description = "One holding's history from list_assets: contributions (money put in or taken out, at " +
+                "cost, with shares and the account), valuations (what it was worth on a day) and fees, each newest first.",
+            properties = props {
+                householdId()
+                string("assetId", "The holding's id from list_assets")
+            },
+            required = listOf("assetId"),
+        ) { args ->
+            val householdId = household(args)
+            val assetId = args.string("assetId") ?: throw ToolInputException("assetId is required")
+            buildJsonObject {
+                put("contributions", ApiJson.encodeToJsonElement(api.contributions(householdId, assetId)))
+                put("valuations", ApiJson.encodeToJsonElement(api.valuations(householdId, assetId)))
+                put("fees", ApiJson.encodeToJsonElement(api.fees(householdId, assetId)))
+            }.toString()
+        },
+        SpendingTool(
+            name = "get_bank_status",
+            title = "Bank feeds and connections",
+            description = "Where bank data comes from and how current it is: each feed (account, bank, live or " +
+                "statement files, rowCount, pendingCount, lastDate it reaches, last sync and its outcome, latest " +
+                "balance), and the live bank connections with their consent expiry and when the daily sync runs next.",
+            properties = props { householdId() },
+        ) { args ->
+            val householdId = household(args)
+            buildJsonObject {
+                put("feeds", ApiJson.encodeToJsonElement(api.bankFeeds(householdId)))
+                put("connections", ApiJson.encodeToJsonElement(api.bankConnections(householdId)))
+            }.toString()
+        },
+        SpendingTool(
+            name = "list_activity",
+            title = "Activity log",
+            description = "The household's audit log, newest first: every create, update and delete, who made it " +
+                "(actorName; null for the app itself, such as the bank sync), what (entity, entityId, label) and the " +
+                "fields changed. Pages: pass nextBefore from one page as before for the next.",
+            properties = props {
+                householdId()
+                string("entity", "Only one kind: " + ACTIVITY_ENTITIES.joinToString())
+                string("entityId", "Only this record's history")
+                integer("before", "Only entries older than this id (nextBefore of the previous page)")
+                integer("limit", "Page size, 1–$MAX_ACTIVITY (default $DEFAULT_ACTIVITY)")
+            },
+        ) { args ->
+            val entity = args.string("entity")
+            if (entity != null && entity !in ACTIVITY_ENTITIES) {
+                throw ToolInputException("entity must be one of: " + ACTIVITY_ENTITIES.joinToString())
+            }
+            val limit = args.int("limit") ?: DEFAULT_ACTIVITY
+            if (limit !in 1..MAX_ACTIVITY) throw ToolInputException("limit must be between 1 and $MAX_ACTIVITY")
+            val before = args["before"]?.jsonPrimitive?.let { it.longOrNull ?: it.contentOrNull?.toLongOrNull() }
+            ApiJson.encodeToString(api.activity(household(args), limit, before, entity, args.string("entityId")))
+        },
     )
 
     /** The householdId argument, or the only household when it's left out. */
     private suspend fun household(args: JsonObject): String {
-        args.string("householdId")?.let { return it }
+        args.string("householdId")?.let { return requireId(it) }
         val households = api.households()
         return when (households.size) {
             1 -> households.single().id
@@ -154,7 +499,48 @@ class SpendingTools(private val api: SpendingApi, private val today: () -> Local
     }
 }
 
+/**
+ * A capped list, saying when there's more so the model narrows the range instead of summing a partial list.
+ * (The API caps its own lists too, at 5,000 rows; a range that large is truncated either way.)
+ */
+private inline fun <reified T> listed(key: String, items: List<T>, limit: Int, from: LocalDate?, to: LocalDate?): String =
+    buildJsonObject {
+        from?.let { put("from", it.toString()) }
+        to?.let { put("to", it.toString()) }
+        val shown = items.take(limit)
+        put("count", shown.size)
+        put("truncated", items.size > shown.size)
+        put(key, ApiJson.encodeToJsonElement(shown))
+    }.toString()
+
+private fun checkRange(from: LocalDate, to: LocalDate) {
+    if (from > to) throw ToolInputException("from ($from) is after to ($to)")
+}
+
 private fun JsonObject.string(name: String): String? = this[name]?.jsonPrimitive?.contentOrNull?.trim()?.ifEmpty { null }
+
+private fun JsonObject.bool(name: String): Boolean? {
+    val value = this[name] ?: return null
+    return value.jsonPrimitive.booleanOrNull
+        ?: value.jsonPrimitive.contentOrNull?.toBooleanStrictOrNull()
+        ?: throw ToolInputException("$name must be true or false")
+}
+
+/** A list of strings; a single string is taken as a list of one. */
+private fun JsonObject.strings(name: String): List<String> = when (val value = this[name]) {
+    null, is JsonNull -> emptyList()
+    is JsonArray -> value.map { it.jsonPrimitive.contentOrNull?.trim() ?: throw ToolInputException("$name must be a list of strings") }
+        .filter { it.isNotEmpty() }
+    else -> listOfNotNull(string(name))
+}
+
+private fun JsonObject.date(name: String): LocalDate? = string(name)?.let { parseDate(it, name) }
+
+private fun JsonObject.limit(): Int {
+    val limit = int("limit") ?: DEFAULT_LIMIT
+    if (limit !in 1..MAX_LIMIT) throw ToolInputException("limit must be between 1 and $MAX_LIMIT")
+    return limit
+}
 
 private fun JsonObject.int(name: String): Int? {
     val value = this[name] ?: return null
@@ -186,6 +572,23 @@ private class PropsBuilder {
             put("description", description)
         }
     }
+
+    fun boolean(name: String, description: String) {
+        entries[name] = buildJsonObject {
+            put("type", "boolean")
+            put("description", description)
+        }
+    }
+
+    fun stringArray(name: String, description: String) {
+        entries[name] = buildJsonObject {
+            put("type", "array")
+            putJsonObject("items") { put("type", "string") }
+            put("description", description)
+        }
+    }
+
+    fun limit() = integer("limit", "At most this many rows (default $DEFAULT_LIMIT, max $MAX_LIMIT)")
 
     fun householdId() = string("householdId", "The household's id from list_households; optional when you belong to only one")
 }

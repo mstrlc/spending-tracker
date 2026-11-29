@@ -1,6 +1,14 @@
 package dev.spendingtracker.mcp
 
 import dev.spendingtracker.shared.ApiJson
+import dev.spendingtracker.shared.api.Account
+import dev.spendingtracker.shared.api.AccountBalance
+import dev.spendingtracker.shared.api.AccountKind
+import dev.spendingtracker.shared.api.AccountStatus
+import dev.spendingtracker.shared.api.AccountValue
+import dev.spendingtracker.shared.api.AccountValueSource
+import dev.spendingtracker.shared.api.Merchant
+import dev.spendingtracker.shared.api.Trip
 import dev.spendingtracker.shared.api.ApiError
 import dev.spendingtracker.shared.api.Expense
 import dev.spendingtracker.shared.api.Household
@@ -16,6 +24,7 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.LocalDate
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
@@ -29,10 +38,16 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
+private const val H1 = "00000000-0000-0000-0000-0000000000a1"
+private const val H2 = "00000000-0000-0000-0000-0000000000a2"
+private const val MISSING = "00000000-0000-0000-0000-0000000000ff"
+private const val ACCOUNT = "00000000-0000-0000-0000-0000000000c1"
+private const val TRIP = "00000000-0000-0000-0000-0000000000d1"
+
 class SpendingToolsTest {
     private val today = LocalDate(2026, 11, 29)
     private val requests = mutableListOf<HttpRequestData>()
-    private var households = listOf(household("h1", "Home"))
+    private var households = listOf(household(H1, "Home"))
     private var expenses = emptyList<Expense>()
 
     /** Answers like the API: households, expenses, and an empty list for every other GET. */
@@ -42,7 +57,18 @@ class SpendingToolsTest {
         when {
             path == "/api/households" -> json(ApiJson.encodeToString(households))
             path.endsWith("/expenses") -> json(ApiJson.encodeToString(expenses))
-            path.startsWith("/api/households/missing/") ->
+            path.endsWith("/merchants") -> json(ApiJson.encodeToString(listOf(
+                Merchant("m1", "Albert", null, 1, 120_000, 12, LocalDate(2026, 11, 20)),
+                Merchant("m2", "Lidl", null, 1, 80_000, 9, LocalDate(2026, 11, 22)),
+                Merchant("m3", "Albert Heijn", null, 1, 5_000, 1, LocalDate(2025, 6, 2)),
+            )))
+            path.endsWith("/trips") -> json(ApiJson.encodeToString(listOf(Trip(TRIP, "Alps", LocalDate(2026, 2, 1), LocalDate(2026, 2, 8), "", 1, 0, 0))))
+            path.endsWith("/assets/accounts") ->
+                json(ApiJson.encodeToString(listOf(AccountValue(ACCOUNT, 123_400, AccountValueSource.BANK, LocalDate(2026, 11, 28)))))
+            path.endsWith("/accounts") -> json(ApiJson.encodeToString(listOf(account(ACCOUNT, "Current"))))
+            path.endsWith("/balances") ->
+                json(ApiJson.encodeToString(listOf(AccountBalance("b1", ACCOUNT, LocalDate(2026, 10, 1), 100_000, "", 1))))
+            path.startsWith("/api/households/$MISSING/") ->
                 json(ApiJson.encodeToString(ApiError("not_found", "Household not found")), HttpStatusCode.NotFound)
             else -> json("[]")
         }
@@ -72,18 +98,18 @@ class SpendingToolsTest {
     fun householdIdDefaultsToTheOnlyHousehold() = runTest {
         val outcome = tool("list_categories").call(JsonObject(emptyMap()))
         assertFalse(outcome.isError)
-        assertEquals("/api/households/h1/categories", requests.last().url.encodedPath)
+        assertEquals("/api/households/$H1/categories", requests.last().url.encodedPath)
     }
 
     @Test
     fun severalHouseholdsNeedAnId() = runTest {
-        households = listOf(household("h1", "Home"), household("h2", "Cottage"))
+        households = listOf(household(H1, "Home"), household(H2, "Cottage"))
         val outcome = tool("list_accounts").call(JsonObject(emptyMap()))
         assertTrue(outcome.isError)
-        assertTrue("h2 (Cottage)" in outcome.text, outcome.text)
+        assertTrue("$H2 (Cottage)" in outcome.text, outcome.text)
 
-        tool("list_accounts").call(args("householdId" to "h2"))
-        assertEquals("/api/households/h2/accounts", requests.last().url.encodedPath)
+        tool("list_accounts").call(args("householdId" to H2))
+        assertEquals("/api/households/$H2/accounts", requests.last().url.encodedPath)
     }
 
     @Test
@@ -92,7 +118,7 @@ class SpendingToolsTest {
         val outcome = tool("get_overview").call(JsonObject(emptyMap()))
         assertTrue(outcome.isError)
         val request = requests.last()
-        assertEquals("/api/households/h1/overview", request.url.encodedPath)
+        assertEquals("/api/households/$H1/overview", request.url.encodedPath)
         assertEquals("2026-11", request.url.parameters["month"])
     }
 
@@ -133,9 +159,145 @@ class SpendingToolsTest {
 
     @Test
     fun apiErrorsComeBackAsToolErrors() = runTest {
-        val outcome = tool("list_members").call(args("householdId" to "missing"))
+        val outcome = tool("list_members").call(args("householdId" to MISSING))
         assertTrue(outcome.isError)
         assertEquals("The API answered 404 (not_found: Household not found)", outcome.text)
+    }
+
+    @Test
+    fun tripExpensesHaveNoDefaultRange() = runTest {
+        val outcome = tool("list_expenses").call(args("tripId" to TRIP))
+        assertFalse(outcome.isError, outcome.text)
+        val params = requests.last().url.parameters
+        assertEquals(TRIP, params["tripId"])
+        assertEquals(null, params["from"])
+        assertEquals(null, params["to"])
+    }
+
+    @Test
+    fun incomeDefaultsToThisMonthAndPassesFilters() = runTest {
+        val outcome = tool("list_income").call(args("recipientUserId" to "u1"))
+        assertFalse(outcome.isError, outcome.text)
+        val request = requests.last()
+        assertEquals("/api/households/$H1/income", request.url.encodedPath)
+        assertEquals("2026-11-01", request.url.parameters["from"])
+        assertEquals("2026-11-29", request.url.parameters["to"])
+        assertEquals("u1", request.url.parameters["recipientUserId"])
+    }
+
+    @Test
+    fun balancesNameTheirAccountsAndOneAccountBringsItsChecks() = runTest {
+        val all = ApiJson.parseToJsonElement(tool("get_balances").call(JsonObject(emptyMap())).text).jsonObject
+        val balance = all["balances"]!!.jsonArray.single().jsonObject
+        assertEquals("Current", balance["name"]!!.jsonPrimitive.content)
+        assertEquals(123_400, balance["valueMinor"]!!.jsonPrimitive.int)
+        assertEquals(null, all["checks"])
+
+        val one = ApiJson.parseToJsonElement(tool("get_balances").call(args("accountId" to ACCOUNT)).text).jsonObject
+        assertEquals("/api/households/$H1/accounts/$ACCOUNT/balances", requests.last().url.encodedPath)
+        assertEquals(1, one["checks"]!!.jsonArray.size)
+    }
+
+    @Test
+    fun idsThatGoIntoAPathMustBeIds() = runTest {
+        for ((toolName, argument) in listOf("list_members" to "householdId", "get_balances" to "accountId")) {
+            val outcome = tool(toolName).call(args(argument to "../../auth/me"))
+            assertTrue(outcome.isError, toolName)
+            assertEquals("Not an id: ../../auth/me", outcome.text)
+        }
+        assertTrue(requests.none { "auth" in it.url.encodedPath })
+    }
+
+    @Test
+    fun inboxDefaultsToPendingRows() = runTest {
+        val outcome = tool("list_inbox").call(JsonObject(emptyMap()))
+        assertFalse(outcome.isError, outcome.text)
+        val request = requests.last()
+        assertEquals("/api/households/$H1/bank-rows", request.url.encodedPath)
+        assertEquals("pending", request.url.parameters["status"])
+
+        assertTrue(tool("list_inbox").call(args("status" to "everything")).isError)
+    }
+
+    @Test
+    fun assetsComeWithTheirSummary() = runTest {
+        // The mock's "[]" isn't an AssetSummary: a tool error, but both reads are what's asked for.
+        tool("list_assets").call(JsonObject(emptyMap()))
+        assertEquals("/api/households/$H1/assets/summary", requests.last().url.encodedPath)
+    }
+
+    @Test
+    fun merchantsCanBeSearchedByName() = runTest {
+        val body = ApiJson.parseToJsonElement(tool("list_merchants").call(args("query" to "albert")).text).jsonObject
+        assertEquals(listOf("Albert", "Albert Heijn"), body["merchants"]!!.jsonArray.map { it.jsonObject["name"]!!.jsonPrimitive.content })
+    }
+
+    @Test
+    fun spendingReportPassesEveryFilterAndToday() = runTest {
+        tool("get_spending_report").call(
+            JsonObject(
+                mapOf(
+                    "from" to JsonPrimitive("2026-01-01"),
+                    "categoryId" to JsonPrimitive("c1"),
+                    "excludeCategoryIds" to JsonArray(listOf(JsonPrimitive("c2"), JsonPrimitive("c3"))),
+                    "whose" to JsonPrimitive("joint"),
+                ),
+            ),
+        )
+        val request = requests.last()
+        assertEquals("/api/households/$H1/spending-report", request.url.encodedPath)
+        val params = request.url.parameters
+        assertEquals("2026-01-01", params["from"])
+        assertEquals(null, params["to"])
+        assertEquals("2026-11-29", params["today"])
+        assertEquals(listOf("c2", "c3"), params.getAll("excludeCategoryId"))
+        assertEquals("joint", params["whose"])
+    }
+
+    @Test
+    fun recurringIsAsOfToday() = runTest {
+        tool("get_recurring").call(JsonObject(emptyMap()))
+        assertEquals("2026-11-29", requests.last().url.parameters["today"])
+    }
+
+    @Test
+    fun transfersDefaultToThisMonth() = runTest {
+        val outcome = tool("list_transfers").call(args("accountId" to ACCOUNT))
+        assertFalse(outcome.isError, outcome.text)
+        val params = requests.last().url.parameters
+        assertEquals("2026-11-01" to "2026-11-29", params["from"] to params["to"])
+        assertEquals(ACCOUNT, params["accountId"])
+    }
+
+    @Test
+    fun ordersCanBeOnlyTheUnmatchedOnes() = runTest {
+        tool("list_orders").call(JsonObject(mapOf("unmatched" to JsonPrimitive(true))))
+        assertEquals("true", requests.last().url.parameters["unmatched"])
+        tool("list_orders").call(JsonObject(emptyMap()))
+        assertEquals(null, requests.last().url.parameters["unmatched"])
+        assertTrue(tool("list_orders").call(args("unmatched" to "maybe")).isError)
+    }
+
+    @Test
+    fun assetDetailsReadAllThreeAndNeedAnId() = runTest {
+        val asset = "00000000-0000-0000-0000-0000000000e1"
+        val outcome = tool("get_asset_details").call(args("assetId" to asset))
+        assertFalse(outcome.isError, outcome.text)
+        assertEquals(
+            listOf("contributions", "valuations", "fees").map { "/api/households/$H1/assets/$asset/$it" },
+            requests.takeLast(3).map { it.url.encodedPath },
+        )
+        assertTrue(tool("get_asset_details").call(JsonObject(emptyMap())).isError)
+        assertEquals("Not an id: ../bank-feeds", tool("get_asset_details").call(args("assetId" to "../bank-feeds")).text)
+    }
+
+    @Test
+    fun activityChecksItsFilters() = runTest {
+        tool("list_activity").call(JsonObject(mapOf("entity" to JsonPrimitive("expense"), "before" to JsonPrimitive(900), "limit" to JsonPrimitive(10))))
+        val params = requests.last().url.parameters
+        assertEquals(Triple("expense", "900", "10"), Triple(params["entity"], params["before"], params["limit"]))
+        assertTrue(tool("list_activity").call(args("entity" to "password")).isError)
+        assertTrue(tool("list_activity").call(args("limit" to 500)).isError)
     }
 
     private fun tool(name: String) = tools.all.single { it.name == name }
@@ -147,9 +309,11 @@ class SpendingToolsTest {
     private fun household(id: String, name: String) =
         Household(id, name, "CZK", HouseholdRole.OWNER, debtsFrom = null, jointFunding = JointFunding.POT)
 
-    private fun expense(id: String) = Expense(
+    private fun account(id: String, name: String) = Account(id, name, ownerUserId = null, status = AccountStatus.ACTIVE, version = 1, kind = AccountKind.BANK, iban = null)
+
+    private fun expense(id: String, tripId: String? = null) = Expense(
         id = id, date = LocalDate(2026, 1, 15), amountMinor = 12_300, merchantId = null, merchant = "Shop",
-        categoryId = null, accountId = null, paidByUserId = null, notes = "", version = 1, tripId = null,
+        categoryId = null, accountId = null, paidByUserId = null, notes = "", version = 1, tripId = tripId,
         originalAmountMinor = null, originalCurrency = null, split = null, createsDebt = false, debts = emptyList(),
         lines = emptyList(), refundOfId = null, refundedMinor = 0,
     )
