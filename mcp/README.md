@@ -14,9 +14,29 @@ All are annotated `readOnlyHint` and only send GET requests (`SpendingApi` has n
 | `list_households` | Your households (id, name, currency, role) |
 | `list_members` | A household's members |
 | `get_overview` | A month at a glance (`GET …/overview`): cash flow, typical month, anomalies, subscriptions, top lists, net worth |
-| `list_expenses` | Expenses in a date range (default this month), by category, account or merchant; capped (`limit`, default 200) and says when truncated |
+| `list_expenses` | Expenses in a date range (default this month), by category, account, merchant or trip (a trip's expenses whatever their date) |
+| `list_income` | Income and deductions by month earned (default this month), by category, account or recipient |
 | `list_categories` | The category tree |
 | `list_accounts` | Money accounts |
+| `get_balances` | What each account holds today and where that comes from; with `accountId`, its balance checks too |
+| `list_assets` | Holdings and liabilities with contributions, value, gain and return, plus the net-worth summary |
+| `get_asset_history` | Month-end contributed and value of all holdings (or one), and what the accounts held |
+| `list_trips` | Trips with dates, spending and expense count |
+| `list_inbox` | Bank rows: pending ones (the Inbox, with suggestions and split drafts) by default, or decided ones and what they became |
+| `list_merchants` | Merchants with what they add up to and when last used; searchable by name |
+| `get_spending_report` | Spending over any period by category, merchant, account or whose: total, months, breakdowns, a year earlier (largest merchants and newest expenses only, by default) |
+| `get_recurring` | Subscriptions and regular bills with their health (ok, due, missed, changed), suggestions, monthly cost |
+| `get_debts` | Who owes whom, and what moved it in a period |
+| `list_settlements` | Members paying each other back |
+| `list_split_rules` | How shared expenses are split, by default and per category |
+| `list_transfers` | Money moved between your own accounts (default this month) |
+| `list_orders` | E-shop orders with items and the payment each was matched to |
+| `get_asset_details` | One holding's contributions, valuations and fees |
+| `get_bank_status` | Bank feeds (how far each reaches, last sync, pending rows) and connections with consent expiry |
+| `list_activity` | The audit log: who created, changed or deleted what, paged |
+
+Lists are capped (`limit`, default 200, max 2,000; the activity log pages 50 at a time, max 200) and say when they were
+truncated.
 
 `householdId` can be left out when you belong to one household. Amounts are integer minor units, as in the API.
 
@@ -29,7 +49,11 @@ the MCP server adds nothing to it:
   the API, and there's no OAuth flow to expose (a remote connector for claude.ai would need one).
 - **HTTPS only.** `SPENDING_TRACKER_URL` must be `https://`; plain `http://` is refused except to `localhost`, so the
   token never travels in the clear. The URL must be the server's root, with no path, query or credentials.
-- **Read-only in the client.** Only GET requests are made; the tests fail if any tool sends anything else.
+- **Read-only in the client.** Only GET requests are made; the tests fail if any tool sends anything else. Reading
+  the Inbox does make the server refresh its cached ČNB exchange rates for foreign rows, as the web's Inbox does;
+  that's a rate cache, not household data.
+- **Ids that go into a URL path must be UUIDs**, so a model-supplied value like `../..` can't redirect a call to
+  another endpoint. Ids in query parameters are encoded, and the API validates them.
 
 Not yet: the token is an ordinary session token (`POST /api/auth/token`), valid 30 days and renewed on use, and the
 API would accept writes from it. A leaked MCP config is therefore a leaked login. Next on this branch: read-only API
