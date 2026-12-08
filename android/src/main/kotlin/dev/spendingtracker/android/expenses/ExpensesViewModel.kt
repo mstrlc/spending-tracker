@@ -1,5 +1,8 @@
 package dev.spendingtracker.android.expenses
 
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.spendingtracker.android.data.AccountsApi
@@ -16,7 +19,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
@@ -26,6 +34,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.text.Normalizer
 import kotlin.coroutines.coroutineContext
 
 sealed interface ExpensesUiState {
@@ -49,6 +58,9 @@ sealed interface ExpensesEvent {
 
 /** How long the Undo snackbar keeps a deleted row before the DELETE goes out (the web's 6s). */
 const val DELETE_UNDO_MILLIS = 6000L
+
+/** How long typing has to pause before the list filters, so it doesn't redo the work on every keystroke. */
+const val SEARCH_DEBOUNCE_MILLIS = 300L
 
 /**
  * The expenses of one month, grouped by day on the screen. App-scoped, so the editor shares it and can delete
@@ -76,6 +88,29 @@ class ExpensesViewModel(
     private val _refreshing = MutableStateFlow(false)
     val refreshing: StateFlow<Boolean> = _refreshing.asStateFlow()
 
+    /**
+     * The search field's state. The field edits it directly (text, cursor, selection), so typing never round-trips
+     * through a flow and can't lose keystrokes or jump the cursor; the ViewModel only reads it.
+     */
+    val searchState = TextFieldState()
+
+    /**
+     * [uiState] with the expenses narrowed to the search text. The text waits [SEARCH_DEBOUNCE_MILLIS] after the
+     * last keystroke, but an empty one goes through at once: clearing the field, and the first frame, shouldn't wait.
+     */
+    @OptIn(FlowPreview::class)
+    val visibleState: StateFlow<ExpensesUiState> = combine(
+        _uiState,
+        snapshotFlow { searchState.text.toString() }
+            .debounce { if (it.isBlank()) 0L else SEARCH_DEBOUNCE_MILLIS }
+            .map(::normalize)
+            .distinctUntilChanged(),
+    ) { state, query ->
+        if (state is ExpensesUiState.Ready && query.isNotEmpty()) {
+            state.copy(expenses = state.expenses.filter { it.matches(query, state.categories) })
+        } else state
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), _uiState.value)
+
     init {
         // Logging out cancels deletes still waiting on the undo timer and any load in flight, drops the old
         // session's list so the next login never shows it, and makes the next loadMonth fetch fresh.
@@ -89,6 +124,7 @@ class ExpensesViewModel(
                 loadedMonth = null
                 loadedHouseholdId = null
                 _refreshing.value = false
+                searchState.clearText()
                 _uiState.value = ExpensesUiState.Loading
             }
         }
@@ -181,4 +217,14 @@ class ExpensesViewModel(
     }
 
     private fun restoreToList(expense: Expense) = upsert(expense)
+}
+
+/** Lower case without diacritics, so "kava" finds "Káva" and "zabka" finds "Žabka". */
+private fun normalize(text: String): String =
+    Normalizer.normalize(text.trim().lowercase(), Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "")
+
+/** Whether the merchant, the notes or the category's name contains the already normalized [query]. */
+private fun Expense.matches(query: String, categories: List<Category>): Boolean {
+    val category = categories.firstOrNull { it.id == categoryId }?.name.orEmpty()
+    return listOf(merchant, notes, category).any { normalize(it).contains(query) }
 }

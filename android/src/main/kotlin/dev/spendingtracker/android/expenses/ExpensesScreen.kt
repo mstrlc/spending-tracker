@@ -15,9 +15,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
@@ -32,6 +36,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.spendingtracker.android.data.SessionApi
@@ -44,7 +54,7 @@ import dev.spendingtracker.shared.api.Expense
 import kotlinx.coroutines.flow.collectLatest
 import org.koin.compose.koinInject
 
-/** The month's expenses grouped by day, with pull to refresh and an undo snackbar on delete. */
+/** The month's expenses grouped by day, with search, pull to refresh and an undo snackbar on delete. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ExpensesScreen(
@@ -54,7 +64,9 @@ fun ExpensesScreen(
     sessionApi: SessionApi,
     viewModel: ExpensesViewModel = koinInject(),
 ) {
-    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    // The list shows the search-filtered state; the field edits the ViewModel's TextFieldState directly.
+    val state by viewModel.visibleState.collectAsStateWithLifecycle()
+    val query = viewModel.searchState.text
     val refreshing by viewModel.refreshing.collectAsStateWithLifecycle()
     val household by sessionApi.household.collectAsStateWithLifecycle()
     val currency = household?.currency ?: "CZK"
@@ -89,45 +101,55 @@ fun ExpensesScreen(
             }
         },
     ) { padding ->
-        PullToRefreshBox(
-            isRefreshing = refreshing || state is ExpensesUiState.Loading,
-            onRefresh = viewModel::refresh,
-            modifier = Modifier
+        Column(
+            Modifier
                 .fillMaxSize()
                 .padding(padding),
         ) {
-            when (val s = state) {
-                is ExpensesUiState.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator()
-                }
-                is ExpensesUiState.Error -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(s.message, color = MaterialTheme.colorScheme.error)
-                }
-                is ExpensesUiState.Ready -> {
-                    val byDay = s.expenses.groupBy { it.date }
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(bottom = 96.dp),
-                    ) {
-                        byDay.forEach { (date, expenses) ->
-                            stickyHeader {
-                                Text(
-                                    formatDay(date),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                                )
+            if (state is ExpensesUiState.Ready) SearchField(viewModel.searchState)
+            PullToRefreshBox(
+                isRefreshing = refreshing || state is ExpensesUiState.Loading,
+                onRefresh = viewModel::refresh,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+            ) {
+                when (val s = state) {
+                    is ExpensesUiState.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator()
+                    }
+                    is ExpensesUiState.Error -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text(s.message, color = MaterialTheme.colorScheme.error)
+                    }
+                    is ExpensesUiState.Ready -> {
+                        val byDay = s.expenses.groupBy { it.date }
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(bottom = 96.dp),
+                        ) {
+                            byDay.forEach { (date, expenses) ->
+                                stickyHeader {
+                                    Text(
+                                        formatDay(date),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                                    )
+                                }
+                                items(expenses.size, key = { expenses[it].id }) { index ->
+                                    ExpenseRow(expenses[index], s, currency) { onOpenExpense(expenses[index].id) }
+                                }
                             }
-                            items(expenses.size, key = { expenses[it].id }) { index ->
-                                ExpenseRow(expenses[index], s, currency) { onOpenExpense(expenses[index].id) }
-                            }
-                        }
-                        if (s.expenses.isEmpty()) {
-                            item {
-                                Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-                                    Text("No expenses this month.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (s.expenses.isEmpty()) {
+                                item {
+                                    Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+                                        Text(
+                                            if (query.isBlank()) "No expenses this month." else "No expenses match \"${query.trim()}\".",
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -136,6 +158,30 @@ fun ExpensesScreen(
             }
         }
     }
+}
+
+/** Filters the month by merchant, notes or category; the clear button empties it in one tap. */
+@Composable
+private fun SearchField(state: TextFieldState) {
+    val focusManager = LocalFocusManager.current
+    OutlinedTextField(
+        state = state,
+        placeholder = { Text("Search merchant, note or category") },
+        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+        trailingIcon = {
+            if (state.text.isNotEmpty()) {
+                IconButton(onClick = { state.clearText() }) {
+                    Icon(Icons.Default.Close, contentDescription = "Clear search")
+                }
+            }
+        },
+        lineLimits = TextFieldLineLimits.SingleLine,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        onKeyboardAction = { focusManager.clearFocus() },
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+    )
 }
 
 @Composable
