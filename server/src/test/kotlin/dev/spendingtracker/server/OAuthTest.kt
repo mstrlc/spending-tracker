@@ -1,14 +1,23 @@
 package dev.spendingtracker.server
 
 import dev.spendingtracker.server.auth.OAuthServer
+import dev.spendingtracker.server.bank.LinkState
+import dev.spendingtracker.shared.api.Account
+import dev.spendingtracker.shared.api.AccountInput
+import dev.spendingtracker.shared.api.AccountKind
+import dev.spendingtracker.shared.api.BankConnectionStarted
+import dev.spendingtracker.shared.api.BankFeed
 import dev.spendingtracker.shared.api.ChangePasswordRequest
 import dev.spendingtracker.shared.api.ConnectedApp
+import dev.spendingtracker.shared.api.CreateConnectionFeeds
 import dev.spendingtracker.shared.api.CreateHouseholdRequest
+import dev.spendingtracker.shared.api.FeedFromAccount
 import dev.spendingtracker.shared.api.Household
 import dev.spendingtracker.shared.api.OAuthAuthorizeRequest
 import dev.spendingtracker.shared.api.OAuthConsent
 import dev.spendingtracker.shared.api.OAuthDecision
 import dev.spendingtracker.shared.api.OAuthRedirect
+import dev.spendingtracker.shared.api.StartBankConnection
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.request.bearerAuth
@@ -183,6 +192,72 @@ class OAuthTest {
     }
 
     @Test
+    fun syncIsGrantedSeparatelyAndAllowsNothingElse() {
+        val bank = FakeBankData()
+        apiTest(bank = bank) {
+            val browser = newClient().also { it.signup() }
+            val household = browser.createHousehold("Home")
+            val feed = browser.liveFeed(bank, household.id)
+            val syncPath = "/api/households/${household.id}/bank-feeds/${feed.id}/sync"
+            val app = newClient()
+            val clientId = app.register()
+            val both = authorizeRequest(clientId).copy(scope = "read sync")
+            assertTrue(browser.get("/api/oauth/authorize") { query(both) }.body<OAuthConsent>().asksToSync)
+            assertFalse(browser.get("/api/oauth/authorize") { query(authorizeRequest(clientId)) }.body<OAuthConsent>().asksToSync)
+
+            // Asked for but not allowed, or allowed but not asked for: reading only.
+            for (code in listOf(browser.approve(both), browser.approve(authorizeRequest(clientId), allowSync = true))) {
+                val tokens = app.exchange(clientId, code)
+                assertEquals("read", tokens.string("scope"))
+                app.post(syncPath) { bearerAuth(tokens.string("access_token")) }
+                    .assertError(HttpStatusCode.Forbidden, "sync_not_allowed")
+            }
+            assertEquals(0, bank.transactionCalls)
+
+            val tokens = app.exchange(clientId, browser.approve(both, allowSync = true))
+            assertEquals("read sync", tokens.string("scope"))
+            val access = tokens.string("access_token")
+            val call = app.mcp(access, rpc(1, "tools/call") {
+                put("name", "sync_bank_feed")
+                putJsonObject("arguments") { put("feedId", feed.id) }
+            }).body<JsonObject>()["result"]!!.jsonObject
+            val text = call["content"]!!.jsonArray[0].jsonObject.string("text")
+            assertContains(text, "\"status\":\"synced\"")
+            assertContains(text, "\"syncsLeftToday\":3")
+            assertEquals(1, bank.transactionCalls)
+
+            // Every other write stays refused, near misses of the sync's path included.
+            val home = "/api/households/${household.id}"
+            for (path in listOf(
+                "/api/households", "$home/bank-feeds", "$home/bank-feeds/${feed.id}/statements",
+                "$home/bank-connections/${feed.connectionId}/sync", "$home/bank-rows/transfer",
+            )) {
+                val response = app.post(path) { bearerAuth(access); setBody("{}") }
+                assertEquals(HttpStatusCode.Forbidden, response.status, path)
+            }
+            for (path in listOf("$syncPath/", "$syncPath/x", "$home/bank-feeds/x/../${feed.id}/sync")) {
+                assertEquals(HttpStatusCode.NotFound, app.post(path) { bearerAuth(access) }.status, path)
+            }
+            assertEquals(1, bank.transactionCalls)
+            app.delete("$home/bank-feeds/${feed.id}") { bearerAuth(access) }.assertError(HttpStatusCode.Forbidden, "read_only_token")
+            assertEquals(HttpStatusCode.NotFound, app.delete(syncPath) { bearerAuth(access) }.status)
+            app.get("/api/oauth/grants") { bearerAuth(access) }.assertError(HttpStatusCode.Forbidden, "read_only_token")
+
+            // Another household's feed isn't reachable, and renewing keeps what was allowed.
+            val stranger = newClient().also { it.signup("bob@example.com", "Bob") }
+            val elsewhere = stranger.createHousehold("Elsewhere")
+            assertEquals(
+                HttpStatusCode.NotFound,
+                app.post("/api/households/${elsewhere.id}/bank-feeds/${feed.id}/sync") { bearerAuth(access) }.status,
+            )
+            val renewed = app.refresh(clientId, tokens.string("refresh_token")).body<JsonObject>()
+            assertEquals("read sync", renewed.string("scope"))
+            assertEquals(HttpStatusCode.OK, app.post(syncPath) { bearerAuth(renewed.string("access_token")) }.status)
+            assertEquals(1, browser.get("/api/oauth/grants").body<List<ConnectedApp>>().count { it.canSync })
+        }
+    }
+
+    @Test
     fun refreshTokensRotate() = apiTest {
         val browser = newClient().also { it.signup() }
         val app = newClient()
@@ -311,8 +386,20 @@ class OAuthTest {
         parameter("resource", r.resource)
     }
 
-    private suspend fun HttpClient.approve(request: OAuthAuthorizeRequest): String {
-        val response = post("/api/oauth/authorize") { setBody(OAuthDecision(request, approve = true)) }
+    /** A feed read live from [bank]. */
+    private suspend fun HttpClient.liveFeed(bank: FakeBankData, householdId: String): BankFeed {
+        val home = "/api/households/$householdId"
+        val account = post("$home/accounts") { setBody(AccountInput("Air Bank", kind = AccountKind.BANK)) }.body<Account>()
+        val connection = post("$home/bank-connections") { setBody(StartBankConnection("AIRBANK_CZ")) }.body<BankConnectionStarted>().connectionId
+        bank.linkState = LinkState.LINKED
+        post("$home/bank-connections/$connection/finish")
+        return post("$home/bank-connections/$connection/feeds") {
+            setBody(CreateConnectionFeeds(listOf(FeedFromAccount(externalId = "ext-acc-1", accountId = account.id, name = "Joint"))))
+        }.body<List<BankFeed>>().single()
+    }
+
+    private suspend fun HttpClient.approve(request: OAuthAuthorizeRequest, allowSync: Boolean = false): String {
+        val response = post("/api/oauth/authorize") { setBody(OAuthDecision(request, approve = true, allowSync = allowSync)) }
         assertEquals(HttpStatusCode.OK, response.status, response.bodyAsText())
         val url = Url(response.body<OAuthRedirect>().redirectUrl)
         assertEquals("localhost", url.host)

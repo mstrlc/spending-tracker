@@ -38,8 +38,8 @@ import kotlin.time.Clock
  * The MCP tools of `mcp/` over Streamable HTTP, stateless: each POST gets its own server and answers with JSON,
  * so there are no MCP sessions to keep (or to steal). Only OAuth access tokens get in ([MCP_AUTH]).
  *
- * The tools read through the API like any client, over loopback ([apiUrl]) with the caller's own token, so every
- * check the API makes (read-only tokens are GET-only, household membership) applies to them as to anyone.
+ * The tools go through the API like any client, over loopback ([apiUrl]) with the caller's own token, so every
+ * check the API makes (what an app's token may do, household membership) applies to them as to anyone.
  */
 fun Route.mcpRoutes(apiUrl: String, engine: () -> HttpClientEngine, allowedOrigin: String) = route("/mcp") {
     authenticate(MCP_AUTH) {

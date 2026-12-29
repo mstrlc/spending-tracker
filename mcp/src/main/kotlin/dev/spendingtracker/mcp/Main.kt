@@ -25,11 +25,11 @@ import kotlin.time.Clock
 const val SERVER_NAME = "spending-tracker"
 const val SERVER_VERSION = "0.1.0"
 
-private const val INSTRUCTIONS = "Read-only access to a household's spending tracker: households, members, " +
+private const val INSTRUCTIONS = "Access to a household's spending tracker: households, members, " +
     "month overviews, expenses, categories and accounts. Amounts are integer minor units (cents, haléře) of the " +
-    "currency given beside them. Nothing here can change data."
+    "currency given beside them. Everything only reads, except sync_bank_feed, which fetches a feed's new bank rows."
 
-/** The MCP server with every tool registered; each is read-only and only reads through [SpendingApi]. */
+/** The MCP server with every tool registered; each goes through [SpendingApi] and says whether it only reads. */
 fun spendingServer(tools: SpendingTools): Server {
     val server = Server(
         Implementation(name = SERVER_NAME, version = SERVER_VERSION, title = "Spending Tracker"),
@@ -44,10 +44,11 @@ fun spendingServer(tools: SpendingTools): Server {
             inputSchema = ToolSchema(properties = tool.properties, required = tool.required.ifEmpty { null }),
             toolAnnotations = ToolAnnotations(
                 title = tool.title,
-                readOnlyHint = true,
+                readOnlyHint = tool.readOnly,
                 destructiveHint = false,
-                idempotentHint = true,
-                openWorldHint = false,
+                // A sync spends one of the day's few and asks the bank, outside this server.
+                idempotentHint = tool.readOnly,
+                openWorldHint = !tool.readOnly,
             ),
         ) { request ->
             val outcome = tool.call(request.arguments ?: JsonObject(emptyMap()))

@@ -7,6 +7,11 @@ import dev.spendingtracker.shared.api.AccountKind
 import dev.spendingtracker.shared.api.AccountStatus
 import dev.spendingtracker.shared.api.AccountValue
 import dev.spendingtracker.shared.api.AccountValueSource
+import dev.spendingtracker.shared.api.BankFeed
+import dev.spendingtracker.shared.api.BankInstitution
+import dev.spendingtracker.shared.api.FeedBalance
+import dev.spendingtracker.shared.api.FeedSyncResult
+import dev.spendingtracker.shared.api.SyncResult
 import dev.spendingtracker.shared.api.Merchant
 import dev.spendingtracker.shared.api.OrderMail
 import dev.spendingtracker.shared.api.OrderMailStatus
@@ -45,6 +50,7 @@ private const val H1 = "00000000-0000-0000-0000-0000000000a1"
 private const val H2 = "00000000-0000-0000-0000-0000000000a2"
 private const val MISSING = "00000000-0000-0000-0000-0000000000ff"
 private const val ACCOUNT = "00000000-0000-0000-0000-0000000000c1"
+private const val FEED = "00000000-0000-0000-0000-0000000000e1"
 private const val TRIP = "00000000-0000-0000-0000-0000000000d1"
 
 class SpendingToolsTest {
@@ -52,6 +58,8 @@ class SpendingToolsTest {
     private val requests = mutableListOf<HttpRequestData>()
     private var households = listOf(household(H1, "Home"))
     private var expenses = emptyList<Expense>()
+
+    private var feedsFail = false
 
     /** Answers like the API: households, expenses, and an empty list for every other GET. */
     private val engine = MockEngine { request ->
@@ -69,6 +77,11 @@ class SpendingToolsTest {
                 OrderMail("om1", "imap", "objednavky@shop.example", "Order 1", "2026-11-28T10:00:00Z", OrderMailStatus.IMPORTED, "", "o1", "Shop order 1", emptyList()),
                 OrderMail("om2", "imap", "forwarding@mail.example", "Confirm forwarding", "2026-11-27T10:00:00Z", OrderMailStatus.UNRECOGNISED, "", null, null, listOf("Your code is 123456")),
             ))))
+            path.endsWith("/sync") ->
+                json(ApiJson.encodeToString(SyncResult(listOf(FeedSyncResult(FEED, "Joint", "synced", 1, 23, 0, "1 new row, 23 already here.")))))
+            path.endsWith("/bank-feeds") && feedsFail ->
+                json(ApiJson.encodeToString(ApiError("internal", "Broken")), HttpStatusCode.InternalServerError)
+            path.endsWith("/bank-feeds") -> json(ApiJson.encodeToString(listOf(feed(FEED))))
             path.endsWith("/trips") -> json(ApiJson.encodeToString(listOf(Trip(TRIP, "Alps", LocalDate(2026, 2, 1), LocalDate(2026, 2, 8), "", 1, 0, 0))))
             path.endsWith("/assets/accounts") ->
                 json(ApiJson.encodeToString(listOf(AccountValue(ACCOUNT, 123_400, AccountValueSource.BANK, LocalDate(2026, 11, 28)))))
@@ -84,19 +97,20 @@ class SpendingToolsTest {
     private val tools = SpendingTools(SpendingApi(ApiClient("http://localhost:8080", FixedTokenStore("tok"), engine))) { today }
 
     @AfterTest
-    fun onlyGets() {
-        // The tools are read-only: whatever a test did, nothing but GETs reached the API.
-        assertTrue(requests.all { it.method == HttpMethod.Get }, "non-GET request: ${requests.map { it.method }}")
+    fun onlyGetsAndSyncs() {
+        // Whatever a test did, nothing but GETs and one feed's sync reached the API.
+        val writes = requests.filter { it.method != HttpMethod.Get }.map { "${it.method.value} ${it.url.encodedPath}" }
+        assertEquals(emptyList(), writes - "POST /api/households/$H1/bank-feeds/$FEED/sync")
         assertTrue(requests.all { it.headers[HttpHeaders.Authorization] == "Bearer tok" })
     }
 
     @Test
-    fun everyToolIsRegisteredReadOnly() {
+    fun everyToolButTheSyncIsRegisteredReadOnly() {
         val server = spendingServer(tools)
         assertEquals(tools.all.map { it.name }.toSet(), server.tools.keys)
         for ((name, registered) in server.tools) {
             val annotations = registered.tool.annotations
-            assertEquals(true, annotations?.readOnlyHint, name)
+            assertEquals(name != "sync_bank_feed", annotations?.readOnlyHint, name)
             assertEquals(false, annotations?.destructiveHint, name)
         }
     }
@@ -330,6 +344,35 @@ class SpendingToolsTest {
         assertTrue(tool("list_activity").call(args("limit" to 500)).isError)
     }
 
+    @Test
+    fun syncReadsOneFeedAndSaysWhatIsLeft() = runTest {
+        val outcome = tool("sync_bank_feed").call(args("feedId" to FEED))
+        assertFalse(outcome.isError, outcome.text)
+        assertEquals(1, requests.count { it.method == HttpMethod.Post })
+        val answer = ApiJson.parseToJsonElement(outcome.text).jsonObject
+        assertEquals("synced", answer["status"]!!.jsonPrimitive.content)
+        assertEquals(1, answer["added"]!!.jsonPrimitive.int)
+        assertEquals(31_494, answer["balance"]!!.jsonObject["amountMinor"]!!.jsonPrimitive.int)
+        assertEquals("2026-11-29", answer["lastDate"]!!.jsonPrimitive.content)
+        assertEquals(2, answer["syncsLeftToday"]!!.jsonPrimitive.int)
+    }
+
+    @Test
+    fun syncNeedsAFeedId() = runTest {
+        assertTrue(tool("sync_bank_feed").call(JsonObject(emptyMap())).isError)
+        assertEquals("Not an id: ../../inbox-rules", tool("sync_bank_feed").call(args("feedId" to "../../inbox-rules")).text)
+        assertTrue(requests.none { it.method == HttpMethod.Post })
+    }
+
+    @Test
+    fun aSyncThatWorkedIsNotReportedAsFailed() = runTest {
+        feedsFail = true
+        val outcome = tool("sync_bank_feed").call(args("feedId" to FEED))
+        assertFalse(outcome.isError, outcome.text)
+        assertTrue("\"synced\"" in outcome.text)
+        assertFalse("syncsLeftToday" in outcome.text)
+    }
+
     private fun tool(name: String) = tools.all.single { it.name == name }
 
     private fun args(vararg pairs: Pair<String, Any>) = JsonObject(
@@ -340,6 +383,13 @@ class SpendingToolsTest {
         Household(id, name, "CZK", HouseholdRole.OWNER, debtsFrom = null, jointFunding = JointFunding.POT)
 
     private fun account(id: String, name: String) = Account(id, name, ownerUserId = null, status = AccountStatus.ACTIVE, version = 1, kind = AccountKind.BANK, iban = null)
+
+    private fun feed(id: String) = BankFeed(
+        id = id, accountId = ACCOUNT, name = "Joint", institution = BankInstitution.REVOLUT, source = "gocardless", iban = null,
+        currency = "CZK", importFrom = null, version = 1, rowCount = 88, pendingCount = 28, lastDate = LocalDate(2026, 11, 29),
+        connectionId = "c1", lastSyncedAt = null, syncsToday = 2,
+        balance = FeedBalance(31_494, "CZK", "2026-11-29T17:00:00Z", LocalDate(2026, 11, 29), "interimAvailable"),
+    )
 
     private fun expense(id: String, tripId: String? = null) = Expense(
         id = id, date = LocalDate(2026, 1, 15), amountMinor = 12_300, merchantId = null, merchant = "Shop",

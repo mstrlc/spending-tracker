@@ -27,6 +27,7 @@ import dev.spendingtracker.shared.api.RecurringOverview
 import dev.spendingtracker.shared.api.Settlement
 import dev.spendingtracker.shared.api.SpendingReport
 import dev.spendingtracker.shared.api.SplitRule
+import dev.spendingtracker.shared.api.SyncResult
 import dev.spendingtracker.shared.api.Transfer
 import dev.spendingtracker.shared.api.Valuation
 import dev.spendingtracker.shared.client.ApiClient
@@ -35,7 +36,7 @@ import io.ktor.client.request.url
 import kotlinx.datetime.LocalDate
 
 /**
- * The API as the MCP tools see it: GET requests only, so nothing reachable from a tool can change household data.
+ * The API as the MCP tools see it: GET requests, plus [syncBankFeed], the only call that isn't one.
  * Every call carries the user's bearer token, and the API's own checks (household membership) apply as for any client.
  */
 class SpendingApi(private val api: ApiClient) {
@@ -160,6 +161,10 @@ class SpendingApi(private val api: ApiClient) {
         api.get("/api/households/$householdId/assets/${requireId(assetId)}/fees")
 
     suspend fun bankFeeds(householdId: String): List<BankFeed> = api.get("/api/households/$householdId/bank-feeds")
+
+    /** Reads the feed's new rows and balance from the bank now; it counts toward the bank's daily limit. */
+    suspend fun syncBankFeed(householdId: String, feedId: String): SyncResult =
+        api.post("/api/households/$householdId/bank-feeds/${requireId(feedId)}/sync")
 
     suspend fun bankConnections(householdId: String): BankConnections = api.get("/api/households/$householdId/bank-connections")
 

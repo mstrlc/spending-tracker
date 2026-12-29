@@ -18,7 +18,7 @@ Full gallery in [docs/screenshots](docs/screenshots/README.md) — web and Andro
 
 - `server/`: Ktor API (Kotlin, JVM 21 bytecode), Flyway migrations in `src/main/resources/db/migration`
 - `shared/`: Kotlin Multiplatform domain code for server and future mobile apps
-- `mcp/`: read-only MCP server for assistants, a local stdio client of the API (see [mcp/README.md](mcp/README.md))
+- `mcp/`: MCP server for assistants (reads, and syncs bank feeds), a local stdio client of the API (see [mcp/README.md](mcp/README.md))
 - `web/`: React + Vite frontend with shadcn/ui and Tailwind CSS; API types generated from the server's OpenAPI spec
 
 ## Running locally
@@ -58,10 +58,10 @@ this checkout's `.env.local`, 8080 for the main one). Plain HTTP works in debug 
 
 ### MCP server (Claude and other assistants)
 
-`mcp/` is a read-only [MCP](https://modelcontextprotocol.io) server, so an assistant can answer questions like "what
+`mcp/` is an [MCP](https://modelcontextprotocol.io) server, so an assistant can answer questions like "what
 did we spend on groceries this year?" or "which subscriptions changed price?". It runs on your machine over stdio and
 reads the API with your bearer token, like the mobile apps: the server gains no endpoint, and only GET requests are
-made. Its 24 tools cover the overview, expenses, income, the spending report, recurring payments, debts, balances,
+made, except to sync a bank feed on request. Its 25 tools cover the overview, expenses, income, the spending report, recurring payments, debts, balances,
 assets, trips, the Inbox, orders and the order mailbox, bank status and the activity log.
 
 ```bash

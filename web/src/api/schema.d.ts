@@ -312,7 +312,7 @@ export interface paths {
         /** @description Checks an OAuth authorization request for the consent page and says who is asking. */
         get: operations["getOAuthConsent"];
         put?: never;
-        /** @description Approves or denies an app's request for read-only access; answers where to send the browser. */
+        /** @description Approves or denies an app's request for access; answers where to send the browser. */
         post: operations["decideOAuth"];
         delete?: never;
         options?: never;
@@ -1878,6 +1878,8 @@ export interface components {
             redirectTo: string;
             /** Boolean */
             approvedBefore: boolean;
+            /** Boolean */
+            asksToSync: boolean;
         };
         /** OAuthAuthorizeRequest */
         OAuthAuthorizeRequest: {
@@ -1903,6 +1905,8 @@ export interface components {
             request: components["schemas"]["OAuthAuthorizeRequest"];
             /** Boolean */
             approve: boolean;
+            /** Boolean */
+            allowSync?: boolean;
         };
         /** OAuthRedirect */
         OAuthRedirect: {
@@ -1919,6 +1923,8 @@ export interface components {
             createdAt: string;
             /** String */
             lastUsedAt: null | string;
+            /** Boolean */
+            canSync: boolean;
         };
         /** CreateHouseholdRequest */
         CreateHouseholdRequest: {

@@ -74,7 +74,8 @@ import kotlin.uuid.Uuid
  * (RFC 8414, RFC 9728), dynamic client registration (RFC 7591, public clients only), the authorization code flow
  * with PKCE (S256 only) behind the web app's consent page, refresh token rotation, and revocation (RFC 7009).
  *
- * Tokens it issues are read-only: [sessionCookie] accepts them for GET requests only, and `/api/mcp` only reads.
+ * Tokens it issues are read-only: [sessionCookie] accepts them for GET requests only. The one exception is an
+ * approval that also allows [SYNC_SCOPE], whose tokens may start a bank feed's sync too.
  * Clients may only send the browser back to this machine (a loopback redirect URI, RFC 8252), so an approval can
  * only ever hand a code to an app running on the computer the user approved it from.
  */
@@ -86,7 +87,13 @@ class OAuthServer(
     val resourceMetadataUrl = "$issuer/.well-known/oauth-protected-resource/api/mcp"
 
     companion object {
-        const val SCOPE = "read"
+        const val READ_SCOPE = "read"
+        /** Starting a bank feed's sync. Reading comes with every approval, so it's never granted alone. */
+        const val SYNC_SCOPE = "sync"
+
+        private fun scopeOf(canSync: Boolean) = if (canSync) "$READ_SCOPE $SYNC_SCOPE" else READ_SCOPE
+
+        private fun scopes(request: OAuthAuthorizeRequest) = request.scope.orEmpty().split(' ').filter { it.isNotBlank() }
         val CODE_LIFETIME = 5.minutes
         val ACCESS_LIFETIME = 1.hours
         val REFRESH_LIFETIME = 30.days
@@ -142,16 +149,16 @@ class OAuthServer(
         put("code_challenge_methods_supported", strings("S256"))
         put("token_endpoint_auth_methods_supported", strings("none"))
         put("revocation_endpoint_auth_methods_supported", strings("none"))
-        put("scopes_supported", strings(SCOPE))
+        put("scopes_supported", strings(READ_SCOPE, SYNC_SCOPE))
         put("authorization_response_iss_parameter_supported", true)
     }
 
     fun protectedResourceMetadata(): JsonObject = buildJsonObject {
         put("resource", resource)
         put("authorization_servers", strings(issuer))
-        put("scopes_supported", strings(SCOPE))
+        put("scopes_supported", strings(READ_SCOPE, SYNC_SCOPE))
         put("bearer_methods_supported", strings("header"))
-        put("resource_name", "Spending Tracker (read-only)")
+        put("resource_name", "Spending Tracker")
     }
 
     private fun strings(vararg values: String) = JsonArray(values.map(::JsonPrimitive))
@@ -208,7 +215,7 @@ class OAuthServer(
             put("grant_types", strings("authorization_code", "refresh_token"))
             put("response_types", strings("code"))
             put("token_endpoint_auth_method", "none")
-            put("scope", SCOPE)
+            put("scope", scopeOf(canSync = true))
         }
     }
 
@@ -238,8 +245,9 @@ class OAuthServer(
         if (requested != null && requested.trimEnd('/') != resource) {
             throw badRequest("invalid_target", "This app asked for a resource this server doesn't have.")
         }
-        val scopes = request.scope.orEmpty().split(' ').filter { it.isNotBlank() }
-        if (scopes.any { it != SCOPE }) throw badRequest("invalid_scope", "Only read-only access (scope \"read\") is offered.")
+        if (scopes(request).any { it != READ_SCOPE && it != SYNC_SCOPE }) {
+            throw badRequest("invalid_scope", "Only reading (scope \"read\") and bank syncs (scope \"sync\") are offered.")
+        }
         return client
     }
 
@@ -249,7 +257,12 @@ class OAuthServer(
         val approvedBefore = dbQuery {
             OAuthGrants.selectAll().where { (OAuthGrants.userId eq userId) and (OAuthGrants.clientId eq client.id) }.any()
         }
-        return OAuthConsent(client.name, if (uri.port == -1) uri.host else "${uri.host}:${uri.port}", approvedBefore)
+        return OAuthConsent(
+            clientName = client.name,
+            redirectTo = if (uri.port == -1) uri.host else "${uri.host}:${uri.port}",
+            approvedBefore = approvedBefore,
+            asksToSync = SYNC_SCOPE in scopes(request),
+        )
     }
 
     /** The user's answer: a code for the client, or `access_denied`, as the URL to send the browser to. */
@@ -267,6 +280,7 @@ class OAuthServer(
                     it[id] = grantId
                     it[OAuthGrants.userId] = userId
                     it[clientId] = client.id
+                    it[canSync] = decision.allowSync && SYNC_SCOPE in scopes(request)
                 }
                 OAuthCodes.insert {
                     it[codeHash] = hash
@@ -346,7 +360,7 @@ class OAuthServer(
         val (access, accessHash) = Tokens.generate()
         val (refresh, refreshHash) = Tokens.generate()
         val now = Clock.System.now()
-        dbQuery {
+        val canSync = dbQuery {
             OAuthTokens.deleteWhere { (OAuthTokens.grantId eq grantId) and (expiresAt lessEq now) }
             OAuthTokens.insert {
                 it[tokenHash] = accessHash
@@ -361,13 +375,14 @@ class OAuthServer(
                 it[expiresAt] = now + REFRESH_LIFETIME
             }
             OAuthGrants.update({ OAuthGrants.id eq grantId }) { it[lastUsedAt] = now }
+            OAuthGrants.select(OAuthGrants.canSync).where { OAuthGrants.id eq grantId }.single()[OAuthGrants.canSync]
         }
         return buildJsonObject {
             put("access_token", access)
             put("token_type", "Bearer")
             put("expires_in", ACCESS_LIFETIME.inWholeSeconds)
             put("refresh_token", refresh)
-            put("scope", SCOPE)
+            put("scope", scopeOf(canSync))
         }
     }
 
@@ -396,6 +411,7 @@ class OAuthServer(
                     clientName = it[OAuthClients.name],
                     createdAt = it[OAuthGrants.createdAt].toString(),
                     lastUsedAt = it[OAuthGrants.lastUsedAt]?.toString(),
+                    canSync = it[OAuthGrants.canSync],
                 )
             }
     }
@@ -406,16 +422,19 @@ class OAuthServer(
     }
 }
 
-/** The user an OAuth access token acts for, or null when it isn't a live access token. */
+/** Who an OAuth access token acts for, and whether it may start bank syncs besides reading. */
+data class AppAccess(val userId: Uuid, val canSync: Boolean)
+
 object OAuthTokenStore {
-    suspend fun findAccess(token: String): Uuid? {
+    /** What [token] gives access to, or null when it isn't a live access token. */
+    suspend fun findAccess(token: String): AppAccess? {
         val hash = Tokens.hash(token) ?: return null
         val now = Clock.System.now()
         return dbQuery {
-            (OAuthTokens innerJoin OAuthGrants).select(OAuthGrants.userId)
+            (OAuthTokens innerJoin OAuthGrants).select(OAuthGrants.userId, OAuthGrants.canSync)
                 .where { (OAuthTokens.tokenHash eq hash) and (OAuthTokens.kind eq "access") and (OAuthTokens.expiresAt greater now) }
                 .singleOrNull()
-                ?.get(OAuthGrants.userId)
+                ?.let { AppAccess(it[OAuthGrants.userId], it[OAuthGrants.canSync]) }
         }
     }
 
@@ -425,7 +444,7 @@ object OAuthTokenStore {
     }
 }
 
-/** Only a browser session may approve apps or manage them, not an app's own read-only token. */
+/** Only a browser session may approve apps or manage them, not an app's own token. */
 private fun ApplicationCall.requireFullSession(): Uuid {
     val principal = principal<UserPrincipal>() ?: error("Route is not inside authenticate(SESSION_AUTH)")
     if (principal.readOnly) throw ApiException(HttpStatusCode.Forbidden, "read_only_token", "Log in to the web app to do this.")
@@ -519,7 +538,7 @@ fun Route.oauthRoutes(oauth: OAuthServer) = route("/oauth") {
 
         post("/authorize", {
             operationId = "decideOAuth"
-            description = "Approves or denies an app's request for read-only access; answers where to send the browser."
+            description = "Approves or denies an app's request for access; answers where to send the browser."
             request { body<OAuthDecision>() }
             response {
                 code(HttpStatusCode.OK) { body<OAuthRedirect>() }
