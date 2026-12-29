@@ -32,18 +32,40 @@ test("asks before connecting and sends the browser back with the server's answer
   const fetchMock = stubApi({
     "GET /api/auth/me": () => Response.json({ id: "u1", email: "alice@example.com", displayName: "Alice" }),
     "GET /api/oauth/authorize": () =>
-      Response.json({ clientName: "Claude Code", redirectTo: "localhost:4242", approvedBefore: false }),
+      Response.json({ clientName: "Claude Code", redirectTo: "localhost:4242", approvedBefore: false, asksToSync: false }),
     "POST /api/oauth/authorize": () => Response.json({ redirectUrl: "http://localhost:4242/callback?code=x&state=s1" }),
   });
   renderWithProviders(<OAuthAuthorizePage />, `/oauth/authorize?${query}`);
 
   expect(await screen.findByText("Connect Claude Code?")).toBeTruthy();
   expect(screen.getByText("localhost:4242")).toBeTruthy();
+  expect(screen.queryByRole("checkbox")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Allow read-only access" }));
 
   await waitFor(() => expect(assign).toHaveBeenCalledWith("http://localhost:4242/callback?code=x&state=s1"));
   const post = fetchMock.mock.calls.map(([r]) => r).find((r) => r.method === "POST")!;
-  expect(await post.json()).toMatchObject({ approve: true, request: { clientId: "c1", state: "s1" } });
+  expect(await post.json()).toMatchObject({ approve: true, allowSync: false, request: { clientId: "c1", state: "s1" } });
+});
+
+test("bank syncs are only allowed when ticked", async () => {
+  vi.stubGlobal("location", { ...window.location, assign: vi.fn(), origin: window.location.origin });
+  const fetchMock = stubApi({
+    "GET /api/auth/me": () => Response.json({ id: "u1", email: "alice@example.com", displayName: "Alice" }),
+    "GET /api/oauth/authorize": () =>
+      Response.json({ clientName: "Claude Code", redirectTo: "localhost:4242", approvedBefore: true, asksToSync: true }),
+    "POST /api/oauth/authorize": () => Response.json({ redirectUrl: "http://localhost:4242/callback?code=x&state=s1" }),
+  });
+  renderWithProviders(<OAuthAuthorizePage />, `/oauth/authorize?${query}+sync`);
+
+  const box = await screen.findByRole("checkbox", { name: /Also let it sync bank feeds/ });
+  expect(box.getAttribute("aria-checked")).toBe("false");
+  expect(screen.getByRole("button", { name: "Allow read-only access" })).toBeTruthy();
+  fireEvent.click(box);
+  fireEvent.click(screen.getByRole("button", { name: "Allow reading and bank syncs" }));
+
+  await waitFor(() => expect(fetchMock.mock.calls.some(([r]) => r.method === "POST")).toBe(true));
+  const post = fetchMock.mock.calls.map(([r]) => r).find((r) => r.method === "POST")!;
+  expect(await post.json()).toMatchObject({ approve: true, allowSync: true });
 });
 
 test("shows the server's reason instead of redirecting a bad request", async () => {

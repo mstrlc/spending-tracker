@@ -26,11 +26,13 @@ data class OAuthConsent(
     val redirectTo: String,
     /** True when this user already approved this client before. */
     val approvedBefore: Boolean,
+    /** The app also asks to start bank syncs (scope `sync`), which the user allows or not separately. */
+    val asksToSync: Boolean,
 )
 
-/** The user's answer on the consent page. */
+/** The user's answer on the consent page. [allowSync] only counts when the app asked for it. */
 @Serializable
-data class OAuthDecision(val request: OAuthAuthorizeRequest, val approve: Boolean)
+data class OAuthDecision(val request: OAuthAuthorizeRequest, val approve: Boolean, val allowSync: Boolean = false)
 
 /** Where the consent page sends the browser next: back to the client with a code, or with `error=access_denied`. */
 @Serializable
@@ -43,4 +45,6 @@ data class ConnectedApp(
     val clientName: String,
     val createdAt: String,
     val lastUsedAt: String?,
+    /** It may start bank syncs, besides reading. */
+    val canSync: Boolean,
 )

@@ -13,6 +13,7 @@ import io.ktor.server.auth.AuthenticationConfig
 import io.ktor.server.auth.AuthenticationFailedCause
 import io.ktor.server.auth.principal
 import io.ktor.server.request.httpMethod
+import io.ktor.server.request.path
 import io.ktor.server.response.header
 import io.ktor.server.response.respond
 import kotlin.time.Clock
@@ -22,7 +23,7 @@ const val SESSION_AUTH = "session"
 private const val COOKIE_NAME = "sid"
 private const val CHALLENGE_KEY = "SessionAuth"
 
-/** [readOnly] for an OAuth app's token: it may only make GET requests. */
+/** [readOnly] for an OAuth app's token: it may only make GET requests, and start a bank sync if the user allowed that. */
 data class UserPrincipal(val userId: Uuid, val readOnly: Boolean = false)
 
 val ApplicationCall.userId: Uuid
@@ -35,8 +36,8 @@ fun AuthenticationConfig.sessionCookie(secureCookies: Boolean) {
             val bearer = context.call.bearerToken()
             val token = bearer ?: context.call.request.cookies[COOKIE_NAME]
             val session = token?.let { SessionStore.find(it) }
-            // An OAuth app's token (from /api/oauth/token) reads, and nothing else.
-            val appUser = if (session == null && bearer != null) OAuthTokenStore.findAccess(bearer) else null
+            // An OAuth app's token (from /api/oauth/token) reads, and at most starts a bank sync.
+            val app = if (session == null && bearer != null) OAuthTokenStore.findAccess(bearer) else null
             when {
                 session != null -> {
                     // Keep the cookie's lifetime in step with a renewed session; a bearer token
@@ -46,12 +47,17 @@ fun AuthenticationConfig.sessionCookie(secureCookies: Boolean) {
                     }
                     context.principal(UserPrincipal(session.userId))
                 }
-                appUser != null && context.call.request.httpMethod !in READ_METHODS ->
-                    context.challenge(CHALLENGE_KEY, AuthenticationFailedCause.Error("read_only_token")) { challenge, call ->
-                        call.respond(HttpStatusCode.Forbidden, ApiError("read_only_token", "This app's access is read-only."))
-                        challenge.complete()
+                app != null -> {
+                    val refusal = context.call.refusalFor(app)
+                    if (refusal == null) {
+                        context.principal(UserPrincipal(app.userId, readOnly = true))
+                    } else {
+                        context.challenge(CHALLENGE_KEY, AuthenticationFailedCause.Error(refusal.code)) { challenge, call ->
+                            call.respond(HttpStatusCode.Forbidden, refusal)
+                            challenge.complete()
+                        }
                     }
-                appUser != null -> context.principal(UserPrincipal(appUser, readOnly = true))
+                }
                 else -> context.challenge(CHALLENGE_KEY, AuthenticationFailedCause.NoCredentials) { challenge, call ->
                     call.respond(HttpStatusCode.Unauthorized, ApiError("unauthorized", "Log in to continue."))
                     challenge.complete()
@@ -63,6 +69,20 @@ fun AuthenticationConfig.sessionCookie(secureCookies: Boolean) {
 
 private val READ_METHODS = setOf(HttpMethod.Get, HttpMethod.Head)
 
+private const val UUID_PATTERN = "[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}"
+
+/** The only thing an app can be allowed to do besides reading: `POST …/bank-feeds/{feedId}/sync`, one feed at a time. */
+private val SYNC_PATH = Regex("/api/households/$UUID_PATTERN/bank-feeds/$UUID_PATTERN/sync")
+
+/** Why an OAuth app may not make this request, or null when it may. Matched against the whole path, so anything new stays refused. */
+private fun ApplicationCall.refusalFor(app: AppAccess): ApiError? = when {
+    request.httpMethod in READ_METHODS -> null
+    request.httpMethod != HttpMethod.Post || !SYNC_PATH.matches(request.path()) ->
+        ApiError("read_only_token", "This app's access is read-only.")
+    app.canSync -> null
+    else -> ApiError("sync_not_allowed", "This app may not start bank syncs. Connect it again and allow them on the consent page.")
+}
+
 const val MCP_AUTH = "mcp"
 
 /**
@@ -73,7 +93,7 @@ fun AuthenticationConfig.mcpBearer(resourceMetadataUrl: String) {
     provider(MCP_AUTH) {
         authenticate { context ->
             val bearer = context.call.bearerToken()
-            val userId = bearer?.let { OAuthTokenStore.findAccess(it) }
+            val userId = bearer?.let { OAuthTokenStore.findAccess(it) }?.userId
             if (userId != null) {
                 context.principal(UserPrincipal(userId, readOnly = true))
             } else {

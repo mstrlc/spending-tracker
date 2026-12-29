@@ -2,6 +2,7 @@ package dev.spendingtracker.mcp
 
 import dev.spendingtracker.shared.ApiJson
 import dev.spendingtracker.shared.api.ActivityEntity
+import dev.spendingtracker.shared.api.BANK_SYNCS_PER_DAY
 import dev.spendingtracker.shared.api.OrderMailStatus
 import dev.spendingtracker.shared.client.ApiException
 import kotlinx.coroutines.CancellationException
@@ -35,6 +36,8 @@ class SpendingTool(
     val description: String,
     val properties: JsonObject,
     val required: List<String> = emptyList(),
+    /** False only for a tool that makes the server do something (`sync_bank_feed`). */
+    val readOnly: Boolean = true,
     val run: suspend (JsonObject) -> String,
 )
 
@@ -68,7 +71,7 @@ private val ORDER_MAIL_STATUSES = OrderMailStatus.entries.map { ApiJson.encodeTo
 private val ACTIVITY_ENTITIES = ActivityEntity.entries.map { ApiJson.encodeToJsonElement(it).jsonPrimitive.content }
 
 /**
- * The read-only tools. Amounts are integer minor units of the currency named next to them (the household's
+ * The tools: all read-only but `sync_bank_feed`. Amounts are integer minor units of the currency named next to them (the household's
  * currency unless a row says otherwise), as the API returns them. [today] decides default months and ranges.
  */
 class SpendingTools(private val api: SpendingApi, private val today: () -> LocalDate) {
@@ -493,6 +496,42 @@ class SpendingTools(private val api: SpendingApi, private val today: () -> Local
             buildJsonObject {
                 put("feeds", ApiJson.encodeToJsonElement(api.bankFeeds(householdId)))
                 put("connections", ApiJson.encodeToJsonElement(api.bankConnections(householdId)))
+            }.toString()
+        },
+        SpendingTool(
+            name = "sync_bank_feed",
+            title = "Sync a bank feed now",
+            description = "Reads one live feed's new rows and balance from the bank now, instead of waiting for the " +
+                "daily sync. A feed can be read $BANK_SYNCS_PER_DAY times a day, the daily sync included, so only use it when " +
+                "the user asks for fresh data. New rows go to the Inbox (list_inbox), except those the household's " +
+                "automatic rules file. Answers with status (synced, skipped or error, explained in message), added, " +
+                "filed, and the feed's balance, lastDate, pendingCount and syncsLeftToday.",
+            properties = props {
+                householdId()
+                string("feedId", "The feed's id, from get_bank_status (feeds with a connectionId are live)")
+            },
+            required = listOf("feedId"),
+            readOnly = false,
+        ) { args ->
+            val feedId = requireId(args.string("feedId") ?: throw ToolInputException("feedId is required (see get_bank_status)"))
+            val householdId = household(args)
+            val result = api.syncBankFeed(householdId, feedId).feeds.single()
+            // The sync has happened by now, so failing to read the feed back must not look like a failed sync.
+            val feed = try {
+                api.bankFeeds(householdId).find { it.id == feedId }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+            buildJsonObject {
+                ApiJson.encodeToJsonElement(result).jsonObject.forEach { (key, value) -> put(key, value) }
+                if (feed != null) {
+                    put("balance", ApiJson.encodeToJsonElement(feed.balance))
+                    put("lastDate", feed.lastDate?.toString())
+                    put("pendingCount", feed.pendingCount)
+                    put("syncsLeftToday", (BANK_SYNCS_PER_DAY - feed.syncsToday).coerceAtLeast(0))
+                }
             }.toString()
         },
         SpendingTool(

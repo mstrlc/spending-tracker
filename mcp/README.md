@@ -1,7 +1,7 @@
 # Spending Tracker MCP server
 
-A read-only [Model Context Protocol](https://modelcontextprotocol.io) server, so an assistant such as Claude can
-answer questions about a household's spending. It runs two ways, with the same tools:
+A [Model Context Protocol](https://modelcontextprotocol.io) server, so an assistant such as Claude can
+answer questions about a household's spending. It only reads, except for one tool that syncs a bank feed. It runs two ways, with the same tools:
 
 - **Remote, on the server** (`https://<server>/api/mcp`): the API serves it over Streamable HTTP, and you connect
   by logging in and approving the app on a consent page (OAuth). Nothing to install. See [Remote](#remote).
@@ -13,9 +13,9 @@ membership) apply as for any client.
 
 ## Tools
 
-All are annotated `readOnlyHint` and only send GET requests (`SpendingApi` has no other kind):
+All but `sync_bank_feed` are annotated `readOnlyHint` and only send GET requests:
 
-| Tool | What it reads |
+| Tool | What it does |
 |---|---|
 | `list_households` | Your households (id, name, currency, role) |
 | `list_members` | A household's members |
@@ -40,6 +40,7 @@ All are annotated `readOnlyHint` and only send GET requests (`SpendingApi` has n
 | `get_order_mailbox` | The order mailbox: whether it's set up, its last check, and the emails received with what became of each (text only on request) |
 | `get_asset_details` | One holding's contributions, valuations and fees |
 | `get_bank_status` | Bank feeds (how far each reaches, last sync, pending rows) and connections with consent expiry |
+| `sync_bank_feed` | Reads one live feed's new rows and balance from the bank now (4 a day per feed, the daily sync included). Over OAuth it needs the separate `sync` permission |
 | `list_activity` | The audit log: who created, changed or deleted what, paged |
 
 Lists are capped (`limit`, default 200, max 2,000; the activity log pages 50 at a time, max 200) and say when they were
@@ -53,7 +54,9 @@ Both ways share these:
 
 - **HTTPS only.** `SPENDING_TRACKER_URL` must be `https://`; plain `http://` is refused except to `localhost`, so the
   token never travels in the clear. The URL must be the server's root, with no path, query or credentials.
-- **Read-only in the client.** Only GET requests are made; the tests fail if any tool sends anything else. Reading
+- **Read-only in the client, but for one call.** Only GET requests are made, plus `POST …/bank-feeds/{feedId}/sync`
+  from `sync_bank_feed`; the tests fail if any tool sends anything else. A sync adds bank rows, and the household's
+  automatic rules may file them, exactly as in the daily one; no tool edits or deletes. Reading
   the Inbox does make the server refresh its cached ČNB exchange rates for foreign rows, as the web's Inbox does;
   that's a rate cache, not household data.
 - **Text written by others is marked as such.** Bank messages and counterparty names (`list_inbox`) and order email
@@ -63,7 +66,7 @@ Both ways share these:
 - **Ids that go into a URL path must be UUIDs**, so a model-supplied value like `../..` can't redirect a call to
   another endpoint. Ids in query parameters are encoded, and the API validates them.
 
-### Remote: OAuth with read-only tokens
+### Remote: OAuth with narrow tokens
 
 The API is an OAuth 2.1 authorization server as the [MCP authorization spec](https://modelcontextprotocol.io/specification/2025-06-18/basic/authorization)
 asks (`server/.../auth/OAuth.kt`), and `/api/mcp` its only resource (`server/.../mcp/McpRoutes.kt`):
@@ -76,13 +79,16 @@ asks (`server/.../auth/OAuth.kt`), and `/api/mcp` its only resource (`server/...
   any port, RFC 8252), rate limited, at most 200 clients, and registrations nobody approved go after a day. So an
   approval can only ever hand a code to an app on the machine whose browser approved it.
 - **Consent** is the web app's `/oauth/authorize`: log in (as usual), then see which app asks, where it returns to,
-  and that access is read-only, and Allow or Deny. The page checks the request with the API first and shows any
+  and that access is read-only, and Allow or Deny. An app that asks for the `sync` scope gets a checkbox for it,
+  unticked: allowing the app without ticking it gives reading only. The page checks the request with the API first and shows any
   problem itself rather than redirecting (no open redirect). Only a browser session can approve, not an app's token.
   Every page of the web app refuses to be framed.
 - **Codes** are single use, five minutes, and bound to the redirect URI and a PKCE S256 challenge.
 - **Tokens.** Access tokens last an hour; refresh tokens 30 days and rotate on every use. Only SHA-256 hashes are
   stored. The API takes an access token for **GET (and HEAD) requests only**, anywhere under `/api`, and refuses
-  anything else with 403 `read_only_token`; it can't approve apps or list them either. Session cookies and session
+  anything else with 403 `read_only_token`; it can't approve apps or list them either. The one exception is a token
+  whose approval allows syncs (`oauth_grants.can_sync`): it may also `POST` to exactly one feed's `/sync`, matched
+  against the whole path in `SessionAuth.kt`. Without it that answers 403 `sync_not_allowed`. Session cookies and session
   tokens aren't accepted at `/api/mcp`, only these.
 - **Revocation.** Sidebar → Connected apps lists what you approved and disconnects it (its tokens end at once);
   `POST /api/oauth/revoke` (RFC 7009) does it from the client. Changing your password, or an owner setting it,
@@ -90,7 +96,7 @@ asks (`server/.../auth/OAuth.kt`), and `/api/mcp` its only resource (`server/...
 - **Stateless.** Each POST to `/api/mcp` gets a fresh MCP server and a JSON answer: no MCP sessions to hold or
   steal, no event stream (GET and DELETE answer 405). A request with an `Origin` other than the app's own is refused.
 - **The tools call the API over loopback** (`http://127.0.0.1:<PORT>`) with the caller's own token, so they get
-  exactly the API's checks, read-only included.
+  exactly the API's checks, what the token may do included.
 
 Reachability is the deployment's: on a home server behind a VPN only, so is `/api/mcp`. That suits Claude Code,
 which connects from your own machine. claude.ai, Claude Desktop connectors and the phone app call remote MCP servers
@@ -137,7 +143,7 @@ url = "https://<server>/api/mcp"
 
 [mcp_servers.auth]
 type = "oauth"
-scopes = ["read"]
+scopes = ["read"]  # add "sync" for sync_bank_feed
 ```
 
 then `/mcp login spending_tracker` in Vibe.
@@ -150,6 +156,8 @@ then `/mcp login spending_tracker` in Vibe.
   URIs. Use Claude Code (or another local client) instead; see the security model for what opening it up would take.
 - **"Needs authentication"** in `claude mcp list` before the first `/mcp` login is expected: the server answered with
   its 401 and the address of its metadata.
+- **`sync_bank_feed` answers `sync_not_allowed`**: the app was connected without that permission, or before it existed.
+  In `/mcp`, clear the server's authentication, authenticate again and tick "Also let it sync bank feeds".
 - **An app's access is gone** after a password change: changing it (or an owner setting it) disconnects every app.
   Authenticate again from `/mcp`.
 
@@ -188,6 +196,6 @@ root README. Logs go to stderr (warnings only); stdout carries the protocol.
 ./gradlew :mcp:build
 ```
 
-`SpendingToolsTest` runs the tools against a mock API (`MockEngine`) and checks every request is an authenticated GET.
+`SpendingToolsTest` runs the tools against a mock API (`MockEngine`) and checks every request is an authenticated GET (or the one sync).
 The remote side's tests are the server's `OAuthTest` (`./gradlew :server:test --tests '*OAuthTest'`): discovery,
-registration rules, consent, PKCE, rotation, revocation, read-only enforcement and MCP calls end to end.
+registration rules, consent, PKCE, rotation, revocation, read-only enforcement, the sync permission and MCP calls end to end.

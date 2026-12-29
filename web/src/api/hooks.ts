@@ -176,7 +176,7 @@ export function useOAuthConsent(request: OAuthAuthorizeRequest | null) {
 export function useOAuthDecision() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (body: { request: OAuthAuthorizeRequest; approve: boolean }) =>
+    mutationFn: async (body: { request: OAuthAuthorizeRequest; approve: boolean; allowSync: boolean }) =>
       unwrap(await api.POST("/api/oauth/authorize", { body })),
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.connectedApps }),
   });

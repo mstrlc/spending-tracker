@@ -610,6 +610,8 @@ object OAuthGrants : Table("oauth_grants") {
     val id = uuid("id")
     val userId = uuid("user_id")
     val clientId = text("client_id").references(OAuthClients.id)
+    /** V53: the app may start a bank feed's sync, besides reading. */
+    val canSync = bool("can_sync").default(false)
     val createdAt = timestamp("created_at").defaultExpression(CurrentTimestamp)
     val lastUsedAt = timestamp("last_used_at").nullable()
     override val primaryKey = PrimaryKey(id)

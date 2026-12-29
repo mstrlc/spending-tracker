@@ -8,7 +8,9 @@ import { relativeTime } from "../inbox/syncStatus";
 import { EmptyState, ErrorText, Loading } from "../ui";
 import { AuthShell } from "./AuthShell";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Label } from "@/components/ui/label";
 
 /** The query an OAuth client sent the browser here with, or null when a required parameter is missing. */
 export function authorizeRequestFrom(params: URLSearchParams): OAuthAuthorizeRequest | null {
@@ -31,7 +33,7 @@ export function authorizeRequestFrom(params: URLSearchParams): OAuthAuthorizeReq
 }
 
 /**
- * The consent screen (`/oauth/authorize`): an app such as Claude Code asks for read-only access. It's behind
+ * The consent screen (`/oauth/authorize`): an app such as Claude Code asks to read, and maybe to sync banks. It's behind
  * RequireAuth, so you log in first and land back here. The server checks the request; a bad one is shown here,
  * never sent back to the app.
  */
@@ -42,11 +44,12 @@ export function OAuthAuthorizePage() {
   const consent = useOAuthConsent(request);
   const decide = useOAuthDecision();
   const [leaving, setLeaving] = useState(false);
+  const [allowSync, setAllowSync] = useState(false);
 
   function answer(approve: boolean) {
     if (!request) return;
     decide.mutate(
-      { request, approve },
+      { request, approve, allowSync: approve && allowSync },
       {
         onSuccess: ({ redirectUrl }) => {
           setLeaving(true);
@@ -81,7 +84,7 @@ export function OAuthAuthorizePage() {
     );
   }
 
-  const { clientName, redirectTo, approvedBefore } = consent.data;
+  const { clientName, redirectTo, approvedBefore, asksToSync } = consent.data;
   return (
     <AuthShell
       title={`Connect ${clientName}?`}
@@ -91,8 +94,26 @@ export function OAuthAuthorizePage() {
         <p>
           <span className="font-medium">{clientName}</span> wants <span className="font-medium">read-only</span>{" "}
           access to every household you belong to: expenses, income, accounts and balances, assets, bank rows,
-          orders and the activity log. It can't change anything.
+          orders and the activity log. It can't change anything{asksToSync && " unless you allow the sync below"}.
         </p>
+        {asksToSync && (
+          <div className="flex items-start gap-2">
+            <Checkbox
+              id="allow-sync"
+              className="mt-0.5"
+              checked={allowSync}
+              disabled={decide.isPending}
+              onCheckedChange={(c) => setAllowSync(c === true)}
+            />
+            <Label htmlFor="allow-sync" className="flex-col items-start gap-0.5 font-normal">
+              Also let it sync bank feeds
+              <span className="text-xs text-muted-foreground">
+                It can fetch a feed&apos;s new rows from the bank, up to the daily limit. Your automatic rules file rows
+                as in any sync. It still can&apos;t edit or delete anything.
+              </span>
+            </Label>
+          </div>
+        )}
         <p className="text-muted-foreground">
           It sends you back to <span className="font-mono">{redirectTo}</span>. Only allow this if you just started
           connecting an app yourself. You can disconnect it any time under Connected apps.
@@ -102,7 +123,7 @@ export function OAuthAuthorizePage() {
       <ErrorText error={decide.error} />
       <div className="flex flex-col gap-2">
         <Button disabled={decide.isPending} onClick={() => answer(true)}>
-          Allow read-only access
+          {allowSync ? "Allow reading and bank syncs" : "Allow read-only access"}
         </Button>
         <Button variant="outline" disabled={decide.isPending} onClick={() => answer(false)}>
           Deny
@@ -160,7 +181,7 @@ function ConnectedAppsList() {
             <span className="grid min-w-0 flex-1 text-sm leading-tight">
               <span className="truncate font-medium">{app.clientName}</span>
               <span className="text-xs text-muted-foreground">
-                Read-only · connected {relativeTime(app.createdAt)}
+                {app.canSync ? "Reads and syncs banks" : "Read-only"} · connected {relativeTime(app.createdAt)}
                 {app.lastUsedAt && ` · last signed in ${relativeTime(app.lastUsedAt)}`}
               </span>
             </span>
