@@ -211,8 +211,8 @@ private fun ExpenseRow(
                 Avatar(state.members, expense.paidByUserId)
             }
         }
-        // Money in (refunds) green, money out plain — the web's signedAmountClass.
-        val amountColor = if (expense.amountMinor > 0) palette.income else MaterialTheme.colorScheme.onSurface
+        // Refunds (negative: money back) green, expenses plain, like the web's list.
+        val amountColor = if (expense.amountMinor < 0) palette.income else MaterialTheme.colorScheme.onSurface
         MoneyText(expense.amountMinor, currency, color = amountColor)
     }
 }

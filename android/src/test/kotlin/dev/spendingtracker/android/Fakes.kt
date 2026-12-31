@@ -14,6 +14,7 @@ import dev.spendingtracker.shared.api.Category
 import dev.spendingtracker.shared.api.CategoryKind
 import dev.spendingtracker.shared.api.Expense
 import dev.spendingtracker.shared.api.ExpenseInput
+import dev.spendingtracker.shared.api.ExpenseLine
 import dev.spendingtracker.shared.api.Household
 import dev.spendingtracker.shared.api.HouseholdRole
 import dev.spendingtracker.shared.api.JointFunding
@@ -46,7 +47,7 @@ val fakeAccounts = listOf(
     Account("a1", "Main", null, AccountStatus.ACTIVE, 1, AccountKind.BANK, null),
 )
 
-fun fakeExpense(id: String, amountMinor: Long = -12990, date: LocalDate = LocalDate(2026, 11, 20), version: Int = 1) =
+fun fakeExpense(id: String, amountMinor: Long = 12990, date: LocalDate = LocalDate(2026, 11, 20), version: Int = 1) =
     Expense(
         id = id,
         date = date,
@@ -68,6 +69,22 @@ fun fakeExpense(id: String, amountMinor: Long = -12990, date: LocalDate = LocalD
         refundOfId = null,
         refundedMinor = 0,
     )
+
+/** The expense the server would store for this input: a PUT replaces every field, so what's left out is lost. */
+fun ExpenseInput.toExpense(id: String, version: Int) = fakeExpense(id, amountMinor, date, version).copy(
+    merchant = merchant,
+    categoryId = categoryId,
+    accountId = accountId,
+    paidByUserId = paidByUserId,
+    notes = notes,
+    tripId = tripId,
+    originalAmountMinor = originalAmountMinor,
+    originalCurrency = originalCurrency,
+    split = split,
+    createsDebt = createsDebt,
+    lines = lines.map { ExpenseLine(it.categoryId, it.amountMinor, it.notes, it.paidByUserId) },
+    refundOfId = refundOfId,
+)
 
 class FakeSessionApi(
     initialUrl: String = "http://10.0.2.2:8080",
@@ -137,14 +154,14 @@ class FakeExpensesApi(
     }
     override suspend fun create(householdId: String, input: ExpenseInput): Expense {
         lastInput = input
-        val e = fakeExpense("new", input.amountMinor, input.date, 1)
+        val e = input.toExpense("new", 1)
         expenses.add(e)
         return e
     }
     override suspend fun update(householdId: String, id: String, input: ExpenseInput): Expense {
         failUpdateWith?.let { throw it }
         lastInput = input
-        val e = fakeExpense(id, input.amountMinor, input.date, 2)
+        val e = input.toExpense(id, (input.version ?: 0) + 1)
         expenses.removeAll { it.id == id }
         expenses.add(e)
         return e
@@ -160,7 +177,7 @@ class FakeCategoriesApi : CategoriesApi {
     override suspend fun list(householdId: String): List<Category> = fakeCategories
 }
 
-fun fakeOverview(month: String, spendingMinor: Long = -44000) = Overview(
+fun fakeOverview(month: String, spendingMinor: Long = 44000) = Overview(
     month = month,
     daysElapsed = 24,
     daysInMonth = 30,
