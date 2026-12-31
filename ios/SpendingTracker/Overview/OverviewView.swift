@@ -5,8 +5,8 @@ import SwiftUI
 struct OverviewView: View {
     @State private var model: OverviewModel
 
-    init(session: SessionStore, household: Household) {
-        _model = State(initialValue: OverviewModel(session: session, household: household))
+    init(session: SessionStore, household: Household, months: MonthPager) {
+        _model = State(initialValue: OverviewModel(session: session, household: household, months: months))
     }
 
     var body: some View {
@@ -15,12 +15,7 @@ struct OverviewView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Theme.background)
                 .navigationTitle(model.month.title())
-                .toolbar {
-                    ToolbarItemGroup(placement: .topBarTrailing) {
-                        Button("Previous month", systemImage: "chevron.left") { model.month = model.month.shifted(by: -1) }
-                        Button("Next month", systemImage: "chevron.right") { model.month = model.month.shifted(by: 1) }
-                    }
-                }
+                .toolbar { MonthButtons(months: model.months) }
         }
         // A new month cancels the load in flight.
         .task(id: model.month) { await model.load() }

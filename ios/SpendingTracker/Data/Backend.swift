@@ -18,6 +18,15 @@ protocol Backend {
     func households() async throws -> [Household]
     func overview(householdId: String, month: Month) async throws -> Overview
     func categories(householdId: String) async throws -> [Shared.Category]
+    func accounts(householdId: String) async throws -> [Account]
+    func members(householdId: String) async throws -> [Member]
+
+    /** The month's expenses, newest first. */
+    func expenses(householdId: String, month: Month) async throws -> [Expense]
+    func createExpense(householdId: String, input: ExpenseInput) async throws -> Expense
+    /** Replaces the whole expense: whatever `input` leaves out is lost. */
+    func updateExpense(householdId: String, id: String, input: ExpenseInput) async throws -> Expense
+    func deleteExpense(householdId: String, id: String, version: Int32) async throws
 }
 
 /** A non-2xx answer from the API: the Swift side of the shared client's `ApiException`. */
@@ -27,6 +36,8 @@ nonisolated struct ApiFailure: Error, Equatable {
     var message: String?
 
     var isUnauthorized: Bool { status == 401 }
+    /** The row changed since it was read. */
+    var isVersionConflict: Bool { status == 409 && code == "version_conflict" }
 }
 
 /** The real `Backend`: the shared repositories over one `ApiClient`, with the token in the Keychain. */
@@ -36,6 +47,8 @@ final class LiveBackend: Backend {
     private let householdRepository: HouseholdRepository
     private let overviewRepository: OverviewRepository
     private let categoryRepository: CategoryRepository
+    private let accountRepository: AccountRepository
+    private let expenseRepository: ExpenseRepository
 
     init(serverUrl: String) {
         tokens = KeychainTokenStore(server: serverUrl)
@@ -44,6 +57,8 @@ final class LiveBackend: Backend {
         householdRepository = HouseholdRepository(api: api)
         overviewRepository = OverviewRepository(api: api)
         categoryRepository = CategoryRepository(api: api)
+        accountRepository = AccountRepository(api: api)
+        expenseRepository = ExpenseRepository(api: api)
     }
 
     var hasToken: Bool { tokens.read() != nil }
@@ -75,6 +90,32 @@ final class LiveBackend: Backend {
         try await failures { try await categoryRepository.list(householdId: householdId) }
     }
 
+    func accounts(householdId: String) async throws -> [Account] {
+        try await failures { try await accountRepository.list(householdId: householdId) }
+    }
+
+    func members(householdId: String) async throws -> [Member] {
+        try await failures { try await householdRepository.listMembers(householdId: householdId) }
+    }
+
+    func expenses(householdId: String, month: Month) async throws -> [Expense] {
+        try await failures {
+            try await expenseRepository.list(householdId: householdId, from: month.firstDay.shared, to: month.lastDay.shared)
+        }
+    }
+
+    func createExpense(householdId: String, input: ExpenseInput) async throws -> Expense {
+        try await failures { try await expenseRepository.create(householdId: householdId, input: input) }
+    }
+
+    func updateExpense(householdId: String, id: String, input: ExpenseInput) async throws -> Expense {
+        try await failures { try await expenseRepository.update(householdId: householdId, id: id, input: input) }
+    }
+
+    func deleteExpense(householdId: String, id: String, version: Int32) async throws {
+        try await failures { try await expenseRepository.delete(householdId: householdId, id: id, version: version) }
+    }
+
     /** Turns the Kotlin `ApiException` inside an `NSError` into an `ApiFailure`; other errors pass through. */
     private func failures<T>(_ call: () async throws -> T) async throws -> T {
         do {
@@ -92,6 +133,10 @@ extension AuthRepository: @retroactive @unchecked Sendable {}
 extension HouseholdRepository: @retroactive @unchecked Sendable {}
 extension OverviewRepository: @retroactive @unchecked Sendable {}
 extension CategoryRepository: @retroactive @unchecked Sendable {}
+extension AccountRepository: @retroactive @unchecked Sendable {}
+extension ExpenseRepository: @retroactive @unchecked Sendable {}
+// A Kotlin data class of nothing but immutable values.
+extension ExpenseInput: @retroactive @unchecked Sendable {}
 
 enum BuildInfo {
     #if DEBUG

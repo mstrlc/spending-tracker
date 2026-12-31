@@ -10,7 +10,7 @@ struct OverviewModelTests {
     @Test func loadsTheMonthWithItsCategories() async {
         let backend = FakeBackend()
         backend.categoriesResult = .success([.fake("food")])
-        let model = OverviewModel(session: makeSession(backend), household: .fake(), month: november)
+        let model = OverviewModel(session: makeSession(backend), household: .fake(), months: MonthPager(november))
         await model.load()
         #expect(model.state == .ready(.fake(month: november), [.fake("food")]))
         #expect(!model.isStale)
@@ -18,11 +18,11 @@ struct OverviewModelTests {
 
     @Test func aLateAnswerForAnOlderMonthIsDropped() async {
         let backend = FakeBackend()
-        let model = OverviewModel(session: makeSession(backend), household: .fake(), month: november)
+        let model = OverviewModel(session: makeSession(backend), household: .fake(), months: MonthPager(november))
         // The user pages on, and the next month loads, while November's answer is still under way.
         backend.onOverview = { month in
             if month == self.november {
-                model.month = month.shifted(by: 1)
+                model.months.month = month.shifted(by: 1)
                 await model.load()
             }
             return .fake(month: month)
@@ -33,7 +33,7 @@ struct OverviewModelTests {
 
     @Test func aFailedRefreshKeepsTheFigures() async {
         let backend = FakeBackend()
-        let model = OverviewModel(session: makeSession(backend), household: .fake(), month: november)
+        let model = OverviewModel(session: makeSession(backend), household: .fake(), months: MonthPager(november))
         await model.load()
         backend.onOverview = { _ in throw offline }
         await model.load()
@@ -43,10 +43,10 @@ struct OverviewModelTests {
 
     @Test func aMonthThatFailsToLoadDoesNotShowAnotherMonthsFigures() async {
         let backend = FakeBackend()
-        let model = OverviewModel(session: makeSession(backend), household: .fake(), month: november)
+        let model = OverviewModel(session: makeSession(backend), household: .fake(), months: MonthPager(november))
         await model.load()
         backend.onOverview = { _ in throw ApiFailure(status: 500, code: "internal", message: "Something broke") }
-        model.month = november.shifted(by: -1)
+        model.months.month = november.shifted(by: -1)
         #expect(model.isStale)
         await model.load()
         #expect(model.state == .failed("Something broke"))

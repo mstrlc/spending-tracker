@@ -1,7 +1,8 @@
 import Foundation
+import Observation
 
 /** A calendar month; its `description` is the API's YYYY-MM. */
-struct Month: Hashable, CustomStringConvertible {
+nonisolated struct Month: Hashable, CustomStringConvertible {
     let year: Int
     /** 1–12. */
     let number: Int
@@ -27,6 +28,12 @@ struct Month: Hashable, CustomStringConvertible {
         return Month(year: index / 12, number: index % 12 + 1)
     }
 
+    var firstDay: Day { Day(year: year, month: number, day: 1) }
+    var lastDay: Day {
+        let isLeap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
+        return Day(year: year, month: number, day: [31, isLeap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][number - 1])
+    }
+
     /** "November 2026" in the user's language. */
     func title(locale: Locale = .current) -> String {
         var calendar = Calendar(identifier: .gregorian)
@@ -39,5 +46,15 @@ struct Month: Hashable, CustomStringConvertible {
         formatter.dateFormat = "LLLL yyyy"
         let text = formatter.string(from: date)
         return text.prefix(1).uppercased(with: locale) + text.dropFirst()
+    }
+}
+
+/** The month being looked at, shared by the tabs that show one. */
+@Observable
+final class MonthPager {
+    var month: Month
+
+    init(_ month: Month = .current) {
+        self.month = month
     }
 }

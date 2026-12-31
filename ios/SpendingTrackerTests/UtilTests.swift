@@ -44,4 +44,45 @@ struct UtilTests {
         // Beyond what a Double holds exactly.
         #expect(Money.formatAmount(9_007_199_254_740_993, "CZK", locale: uk) == "90,071,992,547,409.93")
     }
+
+    @Test(arguments: [
+        ("129.90", 12_990), ("129,9", 12_990), ("129", 12_900), ("129,", 12_900), ("-45.5", -4_550), ("1 299,50", 129_950),
+        ("1\u{a0}299,50", 129_950), ("0.01", 1),
+    ] as [(String, Int64)])
+    func readsAmounts(text: String, minor: Int64) {
+        #expect(Money.parse(text, "CZK") == minor)
+    }
+
+    @Test(arguments: ["", "abc", "1.234", ".5", "1.2.3", "--1", "12345678901234567890", "٣"])
+    func refusesWhatIsNotAnAmount(text: String) {
+        #expect(Money.parse(text, "CZK") == nil)
+    }
+
+    @Test func currenciesWithoutMinorUnitsTakeNoDecimals() {
+        #expect(Money.parse("130", "JPY") == 130)
+        #expect(Money.parse("1.5", "JPY") == nil)
+    }
+
+    @Test(arguments: ["en_GB", "cs_CZ"])
+    func editableTextReadsBackTheSame(locale: String) {
+        let text = Money.inputText(129_905, "CZK", locale: Locale(identifier: locale))
+        #expect(text == (locale == "cs_CZ" ? "1299,05" : "1299.05"))
+        #expect(Money.parse(text, "CZK") == 129_905)
+    }
+
+    @Test func monthsKnowTheirDays() {
+        #expect(Month(year: 2026, number: 10).firstDay.description == "2026-10-01")
+        #expect(Month(year: 2026, number: 10).lastDay.description == "2026-10-31")
+        #expect(Month(year: 2028, number: 2).lastDay.day == 29)
+        #expect(Month(year: 2100, number: 2).lastDay.day == 28)
+    }
+
+    @Test func daysSurviveTheSharedClientAndTheDatePicker() throws {
+        let day = Day(year: 2026, month: 3, day: 29)
+        #expect(Day(day.shared) == day)
+        #expect(day.shared.description() == day.description)
+        // Clocks change in Prague on this day.
+        let prague = try #require(TimeZone(identifier: "Europe/Prague"))
+        #expect(Day(containing: day.date(timeZone: prague), timeZone: prague) == day)
+    }
 }

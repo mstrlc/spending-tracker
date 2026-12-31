@@ -19,6 +19,42 @@ struct CategoryDot: View {
     }
 }
 
+/** A member's initials in a circle of their hue; a neutral group icon for joint. */
+struct Avatar: View {
+    let userId: String?
+    let members: [Member]
+
+    var body: some View {
+        let member = members.first { $0.userId == userId }
+        let hue = Hues.index(of: userId, in: members).map { Theme.hues[$0] }
+        Group {
+            if let member {
+                Text(member.displayName.split(separator: " ").prefix(2).compactMap(\.first).map(String.init).joined().uppercased())
+            } else {
+                Image(systemName: "person.2.fill")
+            }
+        }
+        .font(.system(size: 8, weight: .semibold))
+        .foregroundStyle(hue.map { $0.mix(with: Theme.foreground, by: 0.6) } ?? Theme.muted)
+        .frame(width: 20, height: 20)
+        .background(hue?.opacity(0.22) ?? Theme.surface, in: .circle)
+        .accessibilityElement()
+        .accessibilityLabel(member?.displayName ?? "Joint")
+    }
+}
+
+/** Previous and next month, for a screen's toolbar. */
+struct MonthButtons: ToolbarContent {
+    let months: MonthPager
+
+    var body: some ToolbarContent {
+        ToolbarItemGroup(placement: .topBarTrailing) {
+            Button("Previous month", systemImage: "chevron.left") { months.month = months.month.shifted(by: -1) }
+            Button("Next month", systemImage: "chevron.right") { months.month = months.month.shifted(by: 1) }
+        }
+    }
+}
+
 /** A failed load in place of a screen's content, with another try. */
 struct LoadFailedView: View {
     let message: String
