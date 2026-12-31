@@ -2,6 +2,8 @@
 kotlin = "2.4.21"
 # AGP 9.2.1: the newest the installed Android Studio (2026.1) supports; works with Kotlin 2.4.21 and Gradle 9.8.
 agp = "9.2.1"
+# Swift interop for the iOS framework. Tied to the Kotlin compiler: before raising kotlin, check that a SKIE release supports it.
+skie = "0.10.17"
 ktor = "3.6.1"
 ktor-openapi = "5.7.0"
 # Must match the version ktor-openapi depends on.
@@ -54,6 +56,7 @@ ktor-client-core = { module = "io.ktor:ktor-client-core", version.ref = "ktor" }
 ktor-client-java = { module = "io.ktor:ktor-client-java", version.ref = "ktor" }
 ktor-client-content-negotiation = { module = "io.ktor:ktor-client-content-negotiation", version.ref = "ktor" }
 ktor-client-mock = { module = "io.ktor:ktor-client-mock", version.ref = "ktor" }
+ktor-client-darwin = { module = "io.ktor:ktor-client-darwin", version.ref = "ktor" }
 ktor-client-okhttp = { module = "io.ktor:ktor-client-okhttp", version.ref = "ktor" }
 ktor-openapi = { module = "io.github.smiley4:ktor-openapi", version.ref = "ktor-openapi" }
 schema-kenerator-core = { module = "io.github.smiley4:schema-kenerator-core", version.ref = "schema-kenerator" }
@@ -113,3 +116,4 @@ kotlin-parcelize = { id = "org.jetbrains.kotlin.plugin.parcelize", version.ref =
 kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }
 kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
 ktor = { id = "io.ktor.plugin", version.ref = "ktor" }
+skie = { id = "co.touchlab.skie", version.ref = "skie" }

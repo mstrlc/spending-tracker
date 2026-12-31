@@ -1,11 +1,11 @@
 ---
 name: add-mobile-screen
-description: Add one screen to the Android app (or, later, the iOS app) the same way every time: route, ViewModel + UiState + events, screen, Koin binding, and a ViewModel test with fakes. Use when adding a screen to android/ (or ios/).
+description: Add one screen to the Android or iOS app the same way every time: route, view model with its state, screen, and a view model test with fakes. Use when adding a screen to android/ (or ios/).
 ---
 
 # Add a mobile screen
 
-One screen, end to end, in the same shape as the existing ones. Works for `android/` now and `ios/` later.
+One screen, end to end, in the same shape as the existing ones. Android first, then iOS below.
 
 ## Files it touches (Android)
 
@@ -16,6 +16,15 @@ One screen, end to end, in the same shape as the existing ones. Works for `andro
    - `FooScreen.kt` — composable taking the route params, callbacks, and the injected deps (`koinViewModel(parameters = { parametersOf(...) })` / `koinInject()`); collects events in a `LaunchedEffect`; Material 3 layout, `SpendingTrackerTheme` already applied by the activity.
 4. `di/AppModule.kt` — bind the new API interface if the screen needs data the shared SDK doesn't wrap yet (see `add-client-endpoint`); screen VMs are `factory`/`single` as appropriate.
 5. `android/src/test/kotlin/dev/spendingtracker/android/FooViewModelTest.kt` — fake the contracts (extend `Fakes.kt`), `Dispatchers.setMain(StandardTestDispatcher())` in `@Before`, `runTest` + `advanceUntilIdle()`, assert state and events with Turbine.
+
+## Files it touches (iOS)
+
+1. New folder `ios/SpendingTracker/Foo/` (synced into the Xcode project by itself):
+   - `FooModel.swift` — `@Observable final class` taking `SessionStore` and its parameters; exposes one `State` enum (`loading` / `ready` / `failed`) and an async `load()`. Turn errors into text with `session.message(for:fallback:)`, which also handles an ended session.
+   - `FooView.swift` — the SwiftUI view; loads in `.task(id:)`, so a change cancels the load in flight.
+2. `App/MainView.swift` (a tab) or the view it's pushed from.
+3. `Data/Backend.swift` — if it needs data the app doesn't fetch yet, plus `FakeBackend` in the tests.
+4. `ios/SpendingTrackerTests/FooTests.swift` — the model against `FakeBackend`: success, failure, and an answer that arrives late.
 
 ## Rules
 

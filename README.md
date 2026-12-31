@@ -17,7 +17,7 @@ Full gallery in [docs/screenshots](docs/screenshots/README.md) — web and Andro
 ## Layout
 
 - `server/`: Ktor API (Kotlin, JVM 21 bytecode), Flyway migrations in `src/main/resources/db/migration`
-- `shared/`: Kotlin Multiplatform domain code for server and future mobile apps
+- `shared/`: Kotlin Multiplatform domain code for server and mobile apps
 - `mcp/`: MCP server for assistants (reads, and syncs bank feeds), a local stdio client of the API (see [mcp/README.md](mcp/README.md))
 - `web/`: React + Vite frontend with shadcn/ui and Tailwind CSS; API types generated from the server's OpenAPI spec
 
@@ -55,6 +55,12 @@ configuration on an emulator, or `./gradlew :android:assembleDebug` for the APK.
 first and log in with the server URL `http://10.0.2.2:<PORT>` (the emulator's route to the host; `PORT` is in
 this checkout's `.env.local`, 8080 for the main one). Plain HTTP works in debug builds only — on a device use
 `adb reverse tcp:<PORT> tcp:<PORT>` and `http://localhost:<PORT>`. Worktree slots apply.
+
+### iOS app
+
+Requires Xcode 27 and a JDK. Run `scripts/dev.sh api`, open `ios/SpendingTracker.xcodeproj`, run the `SpendingTracker`
+scheme on a simulator and log in with the server URL `http://localhost:<PORT>` (`PORT` from `.env.local`). To run it on
+an iPhone, pick your team under Signing & Capabilities.
 
 ### MCP server (Claude and other assistants)
 
