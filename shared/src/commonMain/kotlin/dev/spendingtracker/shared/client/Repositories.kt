@@ -4,6 +4,7 @@ import dev.spendingtracker.shared.api.Account
 import dev.spendingtracker.shared.api.AppLoginPage
 import dev.spendingtracker.shared.api.AppTokenRequest
 import dev.spendingtracker.shared.api.Asset
+import dev.spendingtracker.shared.api.BankConnections
 import dev.spendingtracker.shared.api.BankFeed
 import dev.spendingtracker.shared.api.BankRow
 import dev.spendingtracker.shared.api.BankRowRef
@@ -151,6 +152,10 @@ class InboxRepository(private val api: ApiClient) {
     /** What the household's banks are read into, so a missing side of a transfer can be told from one that never comes. */
     @Throws(Exception::class)
     suspend fun feeds(householdId: String): List<BankFeed> = api.get("/api/households/$householdId/bank-feeds")
+
+    /** The banks connected, and whether their access still holds. */
+    @Throws(Exception::class)
+    suspend fun connections(householdId: String): BankConnections = api.get("/api/households/$householdId/bank-connections")
 
     @Throws(Exception::class)
     suspend fun link(householdId: String, input: LinkBankRows): List<BankRow> = file(householdId, "link") { jsonBody(input) }

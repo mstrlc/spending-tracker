@@ -3,6 +3,7 @@ import SwiftUI
 /** Shows the screen for the session's phase: login, the household picker, or the main tabs. */
 struct RootView: View {
     @Environment(SessionStore.self) private var session
+    @Environment(Reminders.self) private var reminders
 
     var body: some View {
         // Not a Group: its modifiers would apply to each case, running their effects again on every phase change.
@@ -23,6 +24,7 @@ struct RootView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.background)
+        .onChange(of: session.phase) { if session.phase == .loggedOut { reminders.loggedOut() } }
     }
 }
 

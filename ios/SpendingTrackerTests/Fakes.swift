@@ -20,6 +20,7 @@ final class FakeBackend: Backend {
     var onDecided: () async throws -> [BankRow] = { [] }
     private(set) var decidedSince: Day?
     var feedAccountIds: [String] = []
+    var banks = (connections: BankConnections.fake([]), feeds: [BankFeed]())
     var assetsResult: Result<[Asset], any Error> = .success([])
     /** Called per request, so a test can fail one or answer late. */
     var onFile: ([BankRowRef]) async throws -> Void = { _ in }
@@ -33,6 +34,9 @@ final class FakeBackend: Backend {
     private(set) var updated: [(id: String, input: ExpenseInput)] = []
     private(set) var deleted: [(id: String, version: Int32)] = []
 
+    private(set) var readableWhileLocked = false
+
+    func keepLoginReadableWhileLocked(_ readable: Bool) { readableWhileLocked = readable }
     func login(email: String, password: String) async throws -> Me { try loginResult.get() }
     func appLoginPage() async throws -> String { try appLoginPageResult.get() }
 
@@ -72,7 +76,8 @@ final class FakeBackend: Backend {
         return try await onDecided()
     }
 
-    func bankFeeds(householdId: String) async throws -> [BankFeed] { feedAccountIds.map { .fake(account: $0) } }
+    func bankFeeds(householdId: String) async throws -> [BankFeed] { feedAccountIds.map { .fake(account: $0) } + banks.feeds }
+    func bankConnections(householdId: String) async throws -> BankConnections { banks.connections }
     func assets(householdId: String) async throws -> [Asset] { try assetsResult.get() }
 
     func file(householdId: String, rows: [BankRowRef], as filing: Filing) async throws {
@@ -143,11 +148,25 @@ extension Expense {
 }
 
 extension BankFeed {
-    static func fake(account: String) -> BankFeed {
+    static func fake(account: String, connection: String? = nil, synced: String? = nil) -> BankFeed {
         BankFeed(
             id: "feed-\(account)", accountId: account, name: account, institution: .kb, source: "gocardless", iban: nil, currency: "CZK",
-            importFrom: nil, version: 1, rowCount: 0, pendingCount: 0, lastDate: nil, connectionId: nil, lastSyncedAt: nil, syncsToday: 0,
+            importFrom: nil, version: 1, rowCount: 0, pendingCount: 0, lastDate: nil, connectionId: connection, lastSyncedAt: synced, syncsToday: 0,
             balance: nil, lastSync: nil
+        )
+    }
+}
+
+extension BankConnections {
+    static func fake(_ connections: [BankConnection], configured: Bool = true, nextSync: String? = "2027-01-01T05:00:00Z") -> BankConnections {
+        BankConnections(configured: configured, connections: connections, nextSyncAt: nextSync)
+    }
+}
+
+extension BankConnection {
+    static func fake(_ id: String = "c1", _ status: BankConnectionStatus = .active, expires: String? = nil) -> BankConnection {
+        BankConnection(
+            id: id, institutionId: "KB", institutionName: "KB", status: status, consentExpiresAt: expires, lastError: "", version: 1, accounts: []
         )
     }
 }

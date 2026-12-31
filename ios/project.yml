@@ -40,6 +40,7 @@ targets:
         OTHER_LDFLAGS: $(inherited) -framework Shared
       configs:
         Debug: { INFOPLIST_FILE: Config/Debug-Info.plist }
+        Release: { INFOPLIST_FILE: Config/Release-Info.plist }
   SpendingTrackerTests:
     type: bundle.unit-test
     platform: iOS

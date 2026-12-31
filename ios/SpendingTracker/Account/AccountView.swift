@@ -5,6 +5,7 @@ import SwiftUI
 struct AccountView: View {
     let session: SessionStore
     let household: Household
+    let inbox: InboxModel
     /** What has to reach the server while there's still a session. */
     let beforeLeaving: () async -> Void
     @State private var confirmsLogout = false
@@ -22,6 +23,7 @@ struct AccountView: View {
                         Button("Switch household") { session.switchHousehold() }
                     }
                 }
+                ReminderSwitch(session: session, inbox: inbox)
                 Section {
                     row("Server", detail: session.serverUrl)
                 }
