@@ -31,6 +31,32 @@ protocol Backend {
     /** Replaces the whole expense: whatever `input` leaves out is lost. */
     func updateExpense(householdId: String, id: String, input: ExpenseInput) async throws -> Expense
     func deleteExpense(householdId: String, id: String, version: Int32) async throws
+
+    /** The bank rows waiting in the Inbox with their suggestions, newest first. */
+    func inbox(householdId: String) async throws -> [BankRow]
+    /** The bank rows already decided whose bank day is `since` or later. */
+    func decided(householdId: String, since: Day) async throws -> [BankRow]
+    func bankFeeds(householdId: String) async throws -> [BankFeed]
+    func assets(householdId: String) async throws -> [Asset]
+    /** Takes `rows` out of the Inbox by making them what `filing` says. A row's version goes up by one. */
+    func file(householdId: String, rows: [BankRowRef], as filing: Filing) async throws
+    /** Puts filed rows back in the Inbox, and deletes what was made from them. */
+    func undoFiling(householdId: String, rows: [BankRowRef]) async throws
+}
+
+/** What bank rows become. */
+nonisolated enum Filing: Equatable {
+    /** `ExpenseInput.bankRows` and `IncomeInput.bankRows` hold the rows. */
+    case expense(ExpenseInput)
+    case income(IncomeInput)
+    /** With two rows the other account is known from the second. */
+    case transfer(otherAccountId: String?)
+    case settlement(from: String, to: String)
+    case contribution(assetId: String)
+    case skip(reason: String)
+    /** The same as an expense or income line that's already there. */
+    case existingExpense(id: String)
+    case existingIncome(id: String)
 }
 
 /** A non-2xx answer from the API: the Swift side of the shared client's `ApiException`. */
@@ -42,6 +68,8 @@ nonisolated struct ApiFailure: Error, Equatable {
     var isUnauthorized: Bool { status == 401 }
     /** The row changed since it was read. */
     var isVersionConflict: Bool { status == 409 && code == "version_conflict" }
+    /** What it was about changed, was decided or went away since it was read, so reading it again settles it. */
+    var isOutOfDate: Bool { status == 409 || status == 404 }
 }
 
 /** The real `Backend`: the shared repositories over one `ApiClient`, with the token in the Keychain. */
@@ -53,6 +81,9 @@ final class LiveBackend: Backend {
     private let categoryRepository: CategoryRepository
     private let accountRepository: AccountRepository
     private let expenseRepository: ExpenseRepository
+    private let incomeRepository: IncomeRepository
+    private let assetRepository: AssetRepository
+    private let inboxRepository: InboxRepository
 
     init(serverUrl: String) {
         tokens = KeychainTokenStore(server: serverUrl)
@@ -63,6 +94,9 @@ final class LiveBackend: Backend {
         categoryRepository = CategoryRepository(api: api)
         accountRepository = AccountRepository(api: api)
         expenseRepository = ExpenseRepository(api: api)
+        incomeRepository = IncomeRepository(api: api)
+        assetRepository = AssetRepository(api: api)
+        inboxRepository = InboxRepository(api: api)
     }
 
     var hasToken: Bool { tokens.read() != nil }
@@ -130,6 +164,52 @@ final class LiveBackend: Backend {
         try await failures { try await expenseRepository.delete(householdId: householdId, id: id, version: version) }
     }
 
+    func inbox(householdId: String) async throws -> [BankRow] {
+        try await failures { try await inboxRepository.pending(householdId: householdId) }
+    }
+
+    func decided(householdId: String, since: Day) async throws -> [BankRow] {
+        try await failures { try await inboxRepository.decided(householdId: householdId, from: since.shared) }
+    }
+
+    func bankFeeds(householdId: String) async throws -> [BankFeed] {
+        try await failures { try await inboxRepository.feeds(householdId: householdId) }
+    }
+
+    func assets(householdId: String) async throws -> [Asset] {
+        try await failures { try await assetRepository.list(householdId: householdId) }
+    }
+
+    func file(householdId: String, rows: [BankRowRef], as filing: Filing) async throws {
+        try await failures {
+            switch filing {
+            case .expense(let input):
+                _ = try await expenseRepository.create(householdId: householdId, input: input)
+            case .income(let input):
+                _ = try await incomeRepository.create(householdId: householdId, input: input)
+            case .transfer(let otherAccountId):
+                let input = TransferBankRows(rows: rows, otherAccountId: otherAccountId, notes: "")
+                _ = try await inboxRepository.transfer(householdId: householdId, input: input)
+            case .settlement(let from, let to):
+                let input = SettleBankRows(rows: rows, fromUserId: from, toUserId: to, notes: "")
+                _ = try await inboxRepository.settle(householdId: householdId, input: input)
+            case .contribution(let assetId):
+                let input = ContributeBankRows(rows: rows, assetId: assetId, notes: "")
+                _ = try await inboxRepository.contribute(householdId: householdId, input: input)
+            case .skip(let reason):
+                _ = try await inboxRepository.skip(householdId: householdId, input: SkipBankRows(rows: rows, reason: reason))
+            case .existingExpense(let id):
+                _ = try await inboxRepository.link(householdId: householdId, input: LinkBankRows(rows: rows, expenseId: id, incomeId: nil))
+            case .existingIncome(let id):
+                _ = try await inboxRepository.link(householdId: householdId, input: LinkBankRows(rows: rows, expenseId: nil, incomeId: id))
+            }
+        }
+    }
+
+    func undoFiling(householdId: String, rows: [BankRowRef]) async throws {
+        _ = try await failures { try await inboxRepository.undo(householdId: householdId, rows: rows) }
+    }
+
     /** Turns the Kotlin `ApiException` inside an `NSError` into an `ApiFailure`; other errors pass through. */
     private func failures<T>(_ call: () async throws -> T) async throws -> T {
         do {
@@ -149,8 +229,18 @@ extension OverviewRepository: @retroactive @unchecked Sendable {}
 extension CategoryRepository: @retroactive @unchecked Sendable {}
 extension AccountRepository: @retroactive @unchecked Sendable {}
 extension ExpenseRepository: @retroactive @unchecked Sendable {}
-// A Kotlin data class of nothing but immutable values.
+extension IncomeRepository: @retroactive @unchecked Sendable {}
+extension AssetRepository: @retroactive @unchecked Sendable {}
+extension InboxRepository: @retroactive @unchecked Sendable {}
+// Kotlin data classes of nothing but immutable values.
 extension ExpenseInput: @retroactive @unchecked Sendable {}
+extension IncomeInput: @retroactive @unchecked Sendable {}
+extension BankRowRef: @retroactive @unchecked Sendable {}
+extension TransferBankRows: @retroactive @unchecked Sendable {}
+extension SettleBankRows: @retroactive @unchecked Sendable {}
+extension ContributeBankRows: @retroactive @unchecked Sendable {}
+extension SkipBankRows: @retroactive @unchecked Sendable {}
+extension LinkBankRows: @retroactive @unchecked Sendable {}
 
 enum BuildInfo {
     #if DEBUG

@@ -77,6 +77,8 @@ final class ExpenseEditorModel {
         content.accounts.filter { $0.status == .active || $0.id == expense?.accountId }
     }
 
+    var allCategories: [Shared.Category] { content.categories }
+
     func categoryName(_ id: String?) -> String { content.categories.name(of: id) }
 
     func pickAccount(_ id: String?) {

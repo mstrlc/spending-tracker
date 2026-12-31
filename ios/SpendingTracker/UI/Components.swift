@@ -71,6 +71,58 @@ struct LoadFailedView: View {
     }
 }
 
+/** Says what was just done, with a button to take it back. */
+struct UndoBar: View {
+    let text: String
+    let undo: () -> Void
+
+    var body: some View {
+        HStack {
+            Text(text).lineLimit(1)
+            Spacer()
+            Button("Undo", action: undo).font(AppFont.title)
+        }
+        .foregroundStyle(Theme.onPrimary)
+        .padding(.horizontal, 16)
+        .frame(minHeight: 48)
+        .background(Theme.primary, in: .rect(cornerRadius: 14))
+        .padding(.horizontal, 16)
+        .padding(.bottom, 8)
+        .onAppear { AccessibilityNotification.Announcement("\(text). Undo available.").post() }
+    }
+}
+
+/** Picks one of `options` on a page of its own, or none. */
+struct CategoryPicker: View {
+    @Binding var selection: String?
+    let options: [Shared.Category]
+    /** All of them, for the parents' names. */
+    let categories: [Shared.Category]
+
+    var body: some View {
+        Picker("Category", selection: $selection) {
+            Text("Uncategorized").tag(String?.none)
+            ForEach(options, id: \.id) { Text(categories.name(of: $0.id)).tag(String?.some($0.id)) }
+        }
+        .pickerStyle(.navigationLink)
+    }
+}
+
+/** Picks a member, or none: joint, unless `noneLabel` says otherwise. */
+struct MemberPicker: View {
+    let title: String
+    var noneLabel = "Joint"
+    @Binding var selection: String?
+    let members: [Member]
+
+    var body: some View {
+        Picker(title, selection: $selection) {
+            Text(noneLabel).tag(String?.none)
+            ForEach(members, id: \.userId) { Text($0.displayName).tag(String?.some($0.userId)) }
+        }
+    }
+}
+
 extension [Shared.Category] {
     /** "Parent › Child" for a subcategory, "Uncategorized" for none. */
     func name(of id: String?) -> String {

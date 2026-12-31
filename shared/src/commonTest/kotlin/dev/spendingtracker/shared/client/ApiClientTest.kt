@@ -1,8 +1,10 @@
 package dev.spendingtracker.shared.client
 
 import dev.spendingtracker.shared.api.ApiError
+import dev.spendingtracker.shared.api.BankRowRef
 import dev.spendingtracker.shared.api.ExpenseInput
 import dev.spendingtracker.shared.api.Me
+import dev.spendingtracker.shared.api.TransferBankRows
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpHeaders
@@ -201,4 +203,30 @@ class ApiClientTest {
           "createsDebt": true, "debts": [], "lines": [], "refundOfId": null, "refundedMinor": 0
         }
     """.trimIndent()
+
+    @Test
+    fun filingAndUndoingNameRowsWithTheirVersions() = runTest {
+        val sent = mutableListOf<Pair<String, String>>()
+        val api = ApiClient("http://localhost:8080", FakeTokenStore(), MockEngine { request ->
+            sent += request.url.encodedPath to (request.body as TextContent).text
+            respond("[]", HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
+        })
+        val inbox = InboxRepository(api)
+        inbox.transfer("h1", TransferBankRows(listOf(BankRowRef("a", 1), BankRowRef("b", 2))))
+        inbox.undo("h1", listOf(BankRowRef("a", 2)))
+        assertEquals("/api/households/h1/bank-rows/transfer", sent[0].first)
+        assertTrue("""{"id":"b","version":2}""" in sent[0].second)
+        assertEquals("/api/households/h1/bank-rows/undo" to """{"rows":[{"id":"a","version":2}]}""", sent[1])
+    }
+
+    @Test
+    fun decidedRowsAreAskedForFromADay() = runTest {
+        var url = ""
+        val api = ApiClient("http://localhost:8080", FakeTokenStore(), MockEngine { request ->
+            url = request.url.encodedPathAndQuery
+            respond("[]", HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
+        })
+        InboxRepository(api).decided("h1", LocalDate(2026, 10, 2))
+        assertEquals("/api/households/h1/bank-rows?status=decided&from=2026-10-02", url)
+    }
 }
