@@ -64,9 +64,10 @@ final class SessionStore {
         phase = .launching
     }
 
-    func login(serverUrl: String, email: String, password: String) async throws {
+    /** Opens a session on `serverUrl` with `logIn`, which picks the way; the server is remembered once that works. */
+    func login(serverUrl: String, with logIn: (Backend) async throws -> Me) async throws {
         let backend = makeBackend(serverUrl)
-        let me = try await backend.login(email: email, password: password)
+        let me = try await logIn(backend)
         settings.set(serverUrl, forKey: Self.serverUrlKey)
         self.serverUrl = serverUrl
         self.backend = backend

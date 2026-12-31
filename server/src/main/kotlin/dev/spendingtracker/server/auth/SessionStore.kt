@@ -1,5 +1,6 @@
 package dev.spendingtracker.server.auth
 
+import dev.spendingtracker.server.db.AppLoginCodes
 import dev.spendingtracker.server.db.Sessions
 import dev.spendingtracker.server.db.dbQuery
 import org.jetbrains.exposed.v1.core.and
@@ -65,6 +66,8 @@ object SessionStore {
     suspend fun deleteAllFor(userId: Uuid, keepToken: String? = null) {
         val keep = keepToken?.let { Tokens.hash(it) }
         dbQuery {
+            // An app login about to be exchanged would be a new session.
+            AppLoginCodes.deleteWhere { AppLoginCodes.userId eq userId }
             Sessions.deleteWhere {
                 if (keep == null) Sessions.userId eq userId else (Sessions.userId eq userId) and (tokenHash neq keep)
             }

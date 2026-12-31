@@ -626,6 +626,14 @@ object OAuthCodes : Table("oauth_codes") {
     override val primaryKey = PrimaryKey(codeHash)
 }
 
+object AppLoginCodes : Table("app_login_codes") {
+    val codeHash = binary("code_hash")
+    val userId = uuid("user_id").references(Users.id)
+    val codeChallenge = text("code_challenge")
+    val expiresAt = timestamp("expires_at")
+    override val primaryKey = PrimaryKey(codeHash)
+}
+
 object OAuthTokens : Table("oauth_tokens") {
     val tokenHash = binary("token_hash")
     val grantId = uuid("grant_id").references(OAuthGrants.id)

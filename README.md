@@ -58,9 +58,10 @@ this checkout's `.env.local`, 8080 for the main one). Plain HTTP works in debug 
 
 ### iOS app
 
-Requires Xcode 27 and a JDK. Run `scripts/dev.sh api`, open `ios/SpendingTracker.xcodeproj`, run the `SpendingTracker`
-scheme on a simulator and log in with the server URL `http://localhost:<PORT>` (`PORT` from `.env.local`). To run it on
-an iPhone, pick your team under Signing & Capabilities.
+Requires Xcode 27 and a JDK. Run `scripts/dev.sh api` and `scripts/dev.sh web` (logging in opens the web app's
+page), open `ios/SpendingTracker.xcodeproj`, run the `SpendingTracker` scheme on a simulator and log in with the server
+URL `http://localhost:<PORT>` (`PORT` from `.env.local`). To run it on an iPhone, pick your team under Signing &
+Capabilities. On a deployed server, `APP_URL` must be the address you use, as that's where the app sends you to log in.
 
 ### MCP server (Claude and other assistants)
 

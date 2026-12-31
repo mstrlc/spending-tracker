@@ -11,6 +11,10 @@ protocol Backend {
 
     /** Logs in and stores the token. */
     func login(email: String, password: String) async throws -> Me
+    /** The address of the server's web page for logging in to the app; a 404 on servers without one. */
+    func appLoginPage() async throws -> String
+    /** Finishes a login on that page and stores the token. */
+    func finishAppLogin(code: String, codeVerifier: String) async throws -> Me
     func me() async throws -> Me
     /** Ends the session on the server when it can be reached, and forgets the token either way. */
     func logout() async
@@ -65,6 +69,16 @@ final class LiveBackend: Backend {
 
     func login(email: String, password: String) async throws -> Me {
         let response = try await failures { try await auth.login(email: email, password: password) }
+        try tokens.save(response.token)
+        return response.me
+    }
+
+    func appLoginPage() async throws -> String {
+        try await failures { try await auth.appLoginPage() }.url
+    }
+
+    func finishAppLogin(code: String, codeVerifier: String) async throws -> Me {
+        let response = try await failures { try await auth.finishAppLogin(code: code, codeVerifier: codeVerifier) }
         try tokens.save(response.token)
         return response.me
     }

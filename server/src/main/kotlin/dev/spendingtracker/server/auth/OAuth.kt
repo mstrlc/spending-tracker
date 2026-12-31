@@ -132,7 +132,7 @@ class OAuthServer(
             Base64.getUrlEncoder().withoutPadding()
                 .encodeToString(MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray(Charsets.US_ASCII)))
 
-        private val PKCE = Regex("^[A-Za-z0-9._~-]{43,128}$")
+        internal val PKCE = Regex("^[A-Za-z0-9._~-]{43,128}$")
     }
 
     // --- Metadata ---

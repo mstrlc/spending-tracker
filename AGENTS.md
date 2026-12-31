@@ -38,6 +38,7 @@ Read `ARCHITECTURE.md` first: stack, conventions, the data-model decisions and t
 - Every shared function Swift calls needs `@Throws(Exception::class)`: an exception that isn't declared ends the app instead of reaching Swift as an error.
 - Swift 6 with main-actor isolation by default. Code the system or Kotlin calls from other threads must be `nonisolated`, or it crashes at run time rather than failing to compile (`Theme`'s colours, `KeychainTokenStore`).
 - Look: `Theme/Theme.swift` has the same palette as Android's `Theme.kt` (change both), `Theme/Hues.swift` the same hue order, with Geist and Geist Mono bundled.
+- Login opens the web app's `/app-login` page (`Login/WebLogin.swift`, `web/src/auth/AppLoginPage.tsx`, `server/.../auth/AppLogin.kt`), whose address the API gives from `APP_URL`; in development run both the `api` and `web` servers. Its code becomes a **full** session, unlike the read-only OAuth tokens: keep the return address fixed to the app's scheme, the code single-use and bound to PKCE, and the confirmation on every login.
 - The bearer token is in the Keychain (this device only), stored per server so it's never sent to another one. Debug builds allow plain http to localhost and the local network (`Config/Debug-Info.plist`); release builds are HTTPS-only and the login screen refuses `http://`.
 
 ## MCP server

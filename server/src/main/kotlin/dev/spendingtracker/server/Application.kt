@@ -211,7 +211,7 @@ fun Application.module(
             route("/openapi.json") { openApi() }
             route("/docs") { swaggerUI("/api/openapi.json") }
             healthRoutes(dataSource)
-            authRoutes(secureCookies, signupOpen)
+            authRoutes(secureCookies, signupOpen, appLoginUrl = "${appUrl.trimEnd('/')}/app-login")
             inviteLinkRoutes()
             oauthRoutes(oauth)
             mcpRoutes(mcpApiUrl, { loopbackEngine }, oauth.issuer)
