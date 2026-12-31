@@ -45,7 +45,18 @@ data class EditorState(
 
 sealed interface EditorUiState {
     data object Loading : EditorUiState
-    data class Ready(val editor: EditorState, val expenseId: String?, val version: Int?) : EditorUiState
+
+    /** [expense] is the row being edited as it was loaded, null for a new one. */
+    data class Ready(val editor: EditorState, val expense: Expense?) : EditorUiState {
+        /** Split into lines or with its own split, which this editor can't show: it's edited on the web. */
+        val editOnWeb: Boolean
+            get() = expense != null && (expense.lines.isNotEmpty() || expense.split != null)
+
+        /** Paid in another currency: the amount follows the original one, so both change together on the web. */
+        val amountLocked: Boolean
+            get() = expense?.originalCurrency != null
+    }
+
     data class Error(val message: String) : EditorUiState
 }
 
@@ -55,8 +66,9 @@ sealed interface EditorEvent {
 }
 
 /**
- * The expense editor. Create ([expenseId] null) or edit; saving sends [version] on update, and a 409
- * `version_conflict` reloads the expense and says so. Deleting hands the row to [expensesList]'s undo delete.
+ * The expense editor. Create ([expenseId] null) or edit; saving sends the expense's version on update, and a 409
+ * `version_conflict` reloads the expense and says so. An update replaces the whole expense, so what the editor
+ * doesn't show is sent back as it was loaded. Deleting hands the row to [expensesList]'s undo delete.
  */
 class ExpenseEditorViewModel(
     private val sessionApi: SessionApi,
@@ -85,6 +97,10 @@ class ExpenseEditorViewModel(
             try {
                 val (from, to) = monthRange(month)
                 val expense = expenseId?.let { id -> expensesApi.list(household.id, from, to).find { it.id == id } }
+                if (expenseId != null && expense == null) {
+                    _uiState.value = EditorUiState.Error("This expense was deleted or moved to another month.")
+                    return@launch
+                }
                 val categories = categoriesApi.list(household.id).filter { it.kind != dev.spendingtracker.shared.api.CategoryKind.INCOME && !it.archived }
                 val accounts = accountsApi.list(household.id).filter { it.status == dev.spendingtracker.shared.api.AccountStatus.ACTIVE }
                 val members = householdsApi.listMembers(household.id)
@@ -101,7 +117,7 @@ class ExpenseEditorViewModel(
                     accounts = accounts,
                     members = members,
                 )
-                _uiState.value = EditorUiState.Ready(editor, expenseId, expense?.version)
+                _uiState.value = EditorUiState.Ready(editor, expense)
                 if (errorAfter != null) {
                     _uiState.update { state ->
                         if (state is EditorUiState.Ready) state.copy(editor = state.editor.copy(error = errorAfter)) else state
@@ -127,15 +143,16 @@ class ExpenseEditorViewModel(
 
     fun save() {
         val state = _uiState.value as? EditorUiState.Ready ?: return
+        if (state.editOnWeb) return
         val household = sessionApi.household.value ?: return
         val editor = state.editor
-        // The user enters what they paid (positive); expenses are stored negative, like the web form.
-        val parsed = parseMoney(editor.amountText, household.currency)
-        if (parsed == null || parsed == 0L) {
-            update { it.copy(error = "Enter an amount like 129.90.") }
+        val expense = state.expense
+        // Kept as typed, like the web form: positive for an expense, negative for a refund.
+        val amountMinor = if (expense != null && state.amountLocked) expense.amountMinor else parseMoney(editor.amountText, household.currency)
+        if (amountMinor == null || amountMinor == 0L) {
+            update { it.copy(error = "Enter an amount like 129.90. Use a minus sign for a refund.") }
             return
         }
-        val amountMinor = -kotlin.math.abs(parsed)
         viewModelScope.launch {
             update { it.copy(saving = true, error = null) }
             try {
@@ -147,13 +164,19 @@ class ExpenseEditorViewModel(
                     accountId = editor.accountId,
                     paidByUserId = editor.paidByUserId,
                     notes = editor.notes.trim(),
-                    version = state.version,
+                    version = expense?.version,
+                    tripId = expense?.tripId,
+                    originalAmountMinor = expense?.originalAmountMinor,
+                    originalCurrency = expense?.originalCurrency,
+                    createsDebt = expense?.createsDebt ?: true,
+                    // Like the web: an amount that is no longer negative is no longer a refund.
+                    refundOfId = expense?.refundOfId?.takeIf { amountMinor < 0 },
                 )
                 try {
-                    val saved = if (state.expenseId == null) {
+                    val saved = if (expense == null) {
                         expensesApi.create(household.id, input)
                     } else {
-                        expensesApi.update(household.id, state.expenseId, input)
+                        expensesApi.update(household.id, expense.id, input)
                     }
                     expensesList.upsert(saved)
                     _events.send(EditorEvent.Saved(saved))
@@ -177,7 +200,7 @@ class ExpenseEditorViewModel(
     fun delete() {
         val state = _uiState.value as? EditorUiState.Ready ?: return
         val expense = expensesList.uiState.value.let { list ->
-            (list as? ExpensesUiState.Ready)?.expenses?.find { it.id == state.expenseId }
+            (list as? ExpensesUiState.Ready)?.expenses?.find { it.id == state.expense?.id }
         } ?: return
         expensesList.deleteWithUndo(expense)
         viewModelScope.launch { _events.send(EditorEvent.Deleted(expense)) }
