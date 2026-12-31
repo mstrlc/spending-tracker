@@ -16,6 +16,16 @@ final class FakeBackend: Backend {
     var onExpenses: (Month) async throws -> [Expense] = { _ in [] }
     var saveResult: Result<Expense, any Error> = .success(.fake())
     var deleteResult: Result<Void, any Error> = .success(())
+    var onInbox: () async throws -> [BankRow] = { [] }
+    var onDecided: () async throws -> [BankRow] = { [] }
+    private(set) var decidedSince: Day?
+    var feedAccountIds: [String] = []
+    var assetsResult: Result<[Asset], any Error> = .success([])
+    /** Called per request, so a test can fail one or answer late. */
+    var onFile: ([BankRowRef]) async throws -> Void = { _ in }
+    var undoFilingResult: Result<Void, any Error> = .success(())
+    private(set) var filed: [(rows: [String], filing: Filing)] = []
+    private(set) var unfiled: [[BankRowRef]] = []
     var appLoginPageResult: Result<String, any Error> = .success("https://spend.example.com/app-login")
     private(set) var finishedLogins: [(code: String, verifier: String)] = []
     private(set) var logoutCount = 0
@@ -53,6 +63,26 @@ final class FakeBackend: Backend {
     func deleteExpense(householdId: String, id: String, version: Int32) async throws {
         deleted.append((id, version))
         try deleteResult.get()
+    }
+
+    func inbox(householdId: String) async throws -> [BankRow] { try await onInbox() }
+
+    func decided(householdId: String, since: Day) async throws -> [BankRow] {
+        decidedSince = since
+        return try await onDecided()
+    }
+
+    func bankFeeds(householdId: String) async throws -> [BankFeed] { feedAccountIds.map { .fake(account: $0) } }
+    func assets(householdId: String) async throws -> [Asset] { try assetsResult.get() }
+
+    func file(householdId: String, rows: [BankRowRef], as filing: Filing) async throws {
+        filed.append((rows.map(\.id), filing))
+        try await onFile(rows)
+    }
+
+    func undoFiling(householdId: String, rows: [BankRowRef]) async throws {
+        unfiled.append(rows)
+        try undoFilingResult.get()
     }
 }
 
@@ -109,6 +139,79 @@ extension Expense {
             originalAmountMinor: original.map { KotlinLong(longLong: $0.0) }, originalCurrency: original?.1, split: split,
             createsDebt: createsDebt, debts: [], lines: lines, refundOfId: refundOf, refundedMinor: 0
         )
+    }
+}
+
+extension BankFeed {
+    static func fake(account: String) -> BankFeed {
+        BankFeed(
+            id: "feed-\(account)", accountId: account, name: account, institution: .kb, source: "gocardless", iban: nil, currency: "CZK",
+            importFrom: nil, version: 1, rowCount: 0, pendingCount: 0, lastDate: nil, connectionId: nil, lastSyncedAt: nil, syncsToday: 0,
+            balance: nil, lastSync: nil
+        )
+    }
+}
+
+extension BankRow {
+    static func fake(
+        _ id: String = "r1", day: Day = Day(year: 2026, month: 11, day: 5), amount: Int64 = -12_990, currency: String = "CZK",
+        account: String = "joint", text: String = "LIDL", hint: String = "", version: Int32 = 1, suggestion: BankRowSuggestion? = .fake(),
+        draft: SplitDraft? = nil
+    ) -> BankRow {
+        BankRow(
+            id: id, feedId: "f", accountId: account, date: day.shared, bookingDate: day.shared, amountMinor: amount, currency: currency,
+            counterpartyName: "", counterpartyIban: nil, counterpartyAccount: "", text: text, message: "", code: "", hint: hint,
+            merchantKey: text, outcome: .pending, expenseId: nil, incomeId: nil, transferId: nil, settlementId: nil, contributionId: nil,
+            skipReason: nil, decidedByUserId: nil, decidedAuto: false, ruleId: nil, decidedAt: nil, version: version,
+            suggestion: suggestion, outcomeLabel: nil, remember: true, draft: draft
+        )
+    }
+}
+
+extension BankRow {
+    static func decided(
+        _ id: String, _ outcome: BankRowOutcome = .expense, record: String? = "x1", at: String = "2026-12-31T10:00:00.123456Z",
+        amount: Int64 = -12_990, label: String? = "Lidl", version: Int32 = 2
+    ) -> BankRow {
+        let day = Day(year: 2026, month: 12, day: 30).shared
+        return BankRow(
+            id: id, feedId: "f", accountId: "joint", date: day, bookingDate: day, amountMinor: amount, currency: "CZK",
+            counterpartyName: "", counterpartyIban: nil, counterpartyAccount: "", text: "LIDL", message: "", code: "", hint: "",
+            merchantKey: "LIDL", outcome: outcome, expenseId: outcome == .expense ? record : nil, incomeId: nil,
+            transferId: outcome == .transfer ? record : nil, settlementId: nil, contributionId: nil,
+            skipReason: outcome == .skipped ? "Not ours" : nil, decidedByUserId: "alice", decidedAuto: false, ruleId: nil, decidedAt: at,
+            version: version, suggestion: nil, outcomeLabel: label, remember: true, draft: nil
+        )
+    }
+}
+
+extension BankRowSuggestion {
+    static func fake(
+        _ record: SuggestedRecord = .expense, amount: Int64? = 12_990, merchant: String = "Lidl", category: String? = "food",
+        owner: String? = nil, source: String = "", duplicates: [DuplicateCandidate] = [], transferTo: [String] = [],
+        transferAccount: String? = nil, settle: (String, String)? = nil, rule: String? = nil, skip: String? = nil,
+        incomeKind: IncomeKind = .earning, earnedMonth: String? = nil, refunds: [RefundCandidate] = [], tax: Int64? = nil,
+        asset: String? = nil, notes: String? = nil
+    ) -> BankRowSuggestion {
+        BankRowSuggestion(
+            record: record, amountMinor: amount.map { KotlinLong(longLong: $0) }, originalAmountMinor: nil, originalCurrency: nil,
+            merchant: merchant, categoryId: category, paidByUserId: owner, incomeSource: source, duplicates: duplicates,
+            transferCandidates: transferTo.map {
+                TransferCandidate(
+                    rowId: $0, version: 1, accountId: "revolut", date: Day(year: 2026, month: 11, day: 5).shared, amountMinor: 0,
+                    currency: "CZK", text: ""
+                )
+            },
+            transferAccountId: transferAccount, settleFromUserId: settle?.0, settleToUserId: settle?.1, ruleId: rule, ruleName: rule,
+            skipReason: skip, incomeKind: incomeKind, earnedMonth: earnedMonth, refundCandidates: refunds,
+            withheldTaxMinor: tax.map { KotlinLong(longLong: $0) }, assetId: asset, notes: notes
+        )
+    }
+}
+
+extension RefundCandidate {
+    static func fake(_ id: String, label: String) -> RefundCandidate {
+        RefundCandidate(id: id, date: Day(year: 2026, month: 10, day: 1).shared, amountMinor: 99_000, refundedMinor: 0, label: label)
     }
 }
 

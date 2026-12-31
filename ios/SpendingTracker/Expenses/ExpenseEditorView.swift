@@ -89,20 +89,13 @@ struct ExpenseEditorView: View {
             LabeledContent("Merchant") {
                 TextField("Merchant", text: $model.fields.merchant, prompt: Text(verbatim: "")).multilineTextAlignment(.trailing)
             }
-            Picker("Category", selection: $model.fields.categoryId) {
-                Text("Uncategorized").tag(String?.none)
-                ForEach(model.categories, id: \.id) { Text(model.categoryName($0.id)).tag(String?.some($0.id)) }
-            }
-            .pickerStyle(.navigationLink)
+            CategoryPicker(selection: $model.fields.categoryId, options: model.categories, categories: model.allCategories)
             Picker("Account", selection: Binding(get: { model.fields.accountId }, set: model.pickAccount)) {
                 Text("No account").tag(String?.none)
                 ForEach(model.accounts, id: \.id) { Text($0.name).tag(String?.some($0.id)) }
             }
             .pickerStyle(.navigationLink)
-            Picker("Whose", selection: Binding(get: { model.fields.ownerId }, set: model.pickOwner)) {
-                Text("Joint").tag(String?.none)
-                ForEach(model.members, id: \.userId) { Text($0.displayName).tag(String?.some($0.userId)) }
-            }
+            MemberPicker(title: "Whose", selection: Binding(get: { model.fields.ownerId }, set: model.pickOwner), members: model.members)
         }
         Section {
             TextField("Notes", text: $model.fields.notes, axis: .vertical)

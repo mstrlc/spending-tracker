@@ -6,7 +6,7 @@ The decisions table promises "KMP `shared` module for server + future mobile app
 
 Goal: an Android app (Jetpack Compose) that covers the everyday loop: log in, see the month, list expenses, add/edit/delete one. Built so an iOS app (SwiftUI) later adds UI and little else.
 
-Not a goal: parity with the web. The Inbox, bank feeds, rules, assets, debts, trips, reports and settings stay web-only.
+Not a goal: parity with the web. Bank feeds, rules, assets, debts, trips, reports and settings stay web-only. So did the Inbox at first; confirming it turned out to be what the phone is for most, so iOS got it on 2026-12-31 (rules, order emails and decisions older than a week are still the web's).
 
 ## Approach
 

@@ -7,6 +7,7 @@ struct MainView: View {
     let household: Household
     @State private var months: MonthPager
     @State private var expenses: ExpensesModel
+    @State private var inbox: InboxModel
     @Environment(\.scenePhase) private var scenePhase
 
     init(session: SessionStore, household: Household) {
@@ -15,6 +16,7 @@ struct MainView: View {
         let months = MonthPager()
         _months = State(initialValue: months)
         _expenses = State(initialValue: ExpensesModel(session: session, household: household, months: months))
+        _inbox = State(initialValue: InboxModel(session: session, household: household))
     }
 
     var body: some View {
@@ -22,6 +24,11 @@ struct MainView: View {
             Tab("Overview", systemImage: "house") {
                 OverviewView(session: session, household: household, months: months)
             }
+            Tab("Inbox", systemImage: "tray") {
+                // Without a container, VoiceOver gives the badge's number to what's inside.
+                InboxView(model: inbox).accessibilityElement(children: .contain)
+            }
+            .badge(inbox.openCount)
             Tab("Expenses", systemImage: "list.bullet.rectangle") {
                 ExpensesView(model: expenses)
             }
@@ -29,8 +36,12 @@ struct MainView: View {
                 AccountView(session: session, household: household, beforeLeaving: expenses.commitDelete)
             }
         }
-        .onChange(of: scenePhase) {
-            if scenePhase == .background { commitDeleteInBackground() }
+        // For the badge, before the Inbox is opened.
+        .task { await inbox.load() }
+        .onChange(of: scenePhase) { before, now in
+            if now == .background { commitDeleteInBackground() }
+            // The banks are read once a day, so rows may have come while the app was away.
+            if now == .active, before != .active, inbox.content != nil { Task { await inbox.load() } }
         }
     }
 

@@ -142,23 +142,3 @@ private struct ExpenseRow: View {
         .accessibilityElement(children: .combine)
     }
 }
-
-private struct UndoBar: View {
-    let text: String
-    let undo: () -> Void
-
-    var body: some View {
-        HStack {
-            Text(text).lineLimit(1)
-            Spacer()
-            Button("Undo", action: undo).font(AppFont.title)
-        }
-        .foregroundStyle(Theme.onPrimary)
-        .padding(.horizontal, 16)
-        .frame(minHeight: 48)
-        .background(Theme.primary, in: .rect(cornerRadius: 14))
-        .padding(.horizontal, 16)
-        .padding(.bottom, 8)
-        .onAppear { AccessibilityNotification.Announcement("\(text). Undo available.").post() }
-    }
-}
