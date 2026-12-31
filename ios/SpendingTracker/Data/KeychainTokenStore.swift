@@ -3,7 +3,8 @@ import Security
 import Shared
 
 /**
- * The bearer token in the Keychain, readable only while this device is unlocked and never part of a backup or iCloud.
+ * The bearer token in the Keychain, on this device only and never part of a backup or iCloud. It's readable only while
+ * the device is unlocked, unless reminders are on: they look at the Inbox while it's locked too.
  * It's stored under the server it belongs to, so a token is never sent to another server.
  *
  * The shared client calls the `__` methods (Kotlin's suspend functions, as Swift implements them) from its own threads;
@@ -36,6 +37,12 @@ nonisolated final class KeychainTokenStore: TokenStore, Sendable {
         attributes[kSecAttrAccessible] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
         let status = SecItemAdd(attributes as CFDictionary, nil)
         guard status == errSecSuccess else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(status)) }
+    }
+
+    /** "While locked" still means after the first unlock since the device started. */
+    func setReadableWhileLocked(_ readable: Bool) {
+        let access = readable ? kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly : kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        SecItemUpdate(item as CFDictionary, [kSecAttrAccessible: access] as CFDictionary)
     }
 
     func delete() {

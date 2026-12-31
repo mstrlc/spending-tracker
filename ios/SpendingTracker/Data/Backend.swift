@@ -32,11 +32,14 @@ protocol Backend {
     func updateExpense(householdId: String, id: String, input: ExpenseInput) async throws -> Expense
     func deleteExpense(householdId: String, id: String, version: Int32) async throws
 
+    /** Whether the stored login can be used while the phone is locked, which looking at the Inbox in the background needs. */
+    func keepLoginReadableWhileLocked(_ readable: Bool)
     /** The bank rows waiting in the Inbox with their suggestions, newest first. */
     func inbox(householdId: String) async throws -> [BankRow]
     /** The bank rows already decided whose bank day is `since` or later. */
     func decided(householdId: String, since: Day) async throws -> [BankRow]
     func bankFeeds(householdId: String) async throws -> [BankFeed]
+    func bankConnections(householdId: String) async throws -> BankConnections
     func assets(householdId: String) async throws -> [Asset]
     /** Takes `rows` out of the Inbox by making them what `filing` says. A row's version goes up by one. */
     func file(householdId: String, rows: [BankRowRef], as filing: Filing) async throws
@@ -100,6 +103,8 @@ final class LiveBackend: Backend {
     }
 
     var hasToken: Bool { tokens.read() != nil }
+
+    func keepLoginReadableWhileLocked(_ readable: Bool) { tokens.setReadableWhileLocked(readable) }
 
     func login(email: String, password: String) async throws -> Me {
         let response = try await failures { try await auth.login(email: email, password: password) }
@@ -174,6 +179,10 @@ final class LiveBackend: Backend {
 
     func bankFeeds(householdId: String) async throws -> [BankFeed] {
         try await failures { try await inboxRepository.feeds(householdId: householdId) }
+    }
+
+    func bankConnections(householdId: String) async throws -> BankConnections {
+        try await failures { try await inboxRepository.connections(householdId: householdId) }
     }
 
     func assets(householdId: String) async throws -> [Asset] {

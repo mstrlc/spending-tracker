@@ -4,6 +4,7 @@ import SwiftUI
 /** Bank rows waiting to be filed: what each will become, with one tap to confirm it and a sheet to change it first. */
 struct InboxView: View {
     let model: InboxModel
+    @Environment(Reminders.self) private var reminders
     @State private var reviewing: InboxItem?
     /** The item whose reasons to skip are offered. */
     @State private var skipping: InboxItem?
@@ -64,6 +65,13 @@ struct InboxView: View {
                 if let problem = model.problem {
                     Text(problem).font(AppFont.small).foregroundStyle(Theme.destructive).listRowBackground(Theme.background)
                 }
+                ForEach(content.bankProblems) { problem in
+                    Label(problem.message, systemImage: "exclamationmark.triangle")
+                        .font(AppFont.small)
+                        .foregroundStyle(Theme.destructive)
+                        .listRowBackground(Theme.background)
+                        .listRowSeparator(.hidden)
+                }
                 section("Transfers", transfers, content) {
                     if transfers.count > 1 {
                         Button("Confirm all \(transfers.count)") { Task { await model.confirmTransfers() } }
@@ -79,7 +87,18 @@ struct InboxView: View {
             .animation(.default, value: items.map(\.id))
             .overlay {
                 if items.isEmpty {
-                    ContentUnavailableView("All done", systemImage: "checkmark.circle", description: Text("New bank rows show up here."))
+                    ContentUnavailableView {
+                        Label("All done", systemImage: "checkmark.circle")
+                    } description: {
+                        Text("New bank rows show up here.")
+                    } actions: {
+                        // After a no, only the Account tab offers it again, with the way to change it.
+                        if !reminders.isOn, !reminders.isBlocked {
+                            Button("Remind me when new ones come") {
+                                Task { await reminders.turnOn(session: model.session, openIds: model.openIds) }
+                            }
+                        }
+                    }
                 }
             }
             .refreshable { await model.load() }

@@ -60,6 +60,21 @@ final class InboxModel {
         let assets: [Asset]
         /** Accounts a bank reports, so both sides of a transfer between them arrive. */
         let readAccountIds: Set<String>
+        /** Banks whose rows no longer come. */
+        var bankProblems: [BankProblem] = []
+
+        static func load(from backend: Backend, householdId: String, now: Date = .now) async throws -> Content {
+            let feeds = try await backend.bankFeeds(householdId: householdId)
+            return Content(
+                rows: try await backend.inbox(householdId: householdId),
+                categories: try await backend.categories(householdId: householdId),
+                accounts: try await backend.accounts(householdId: householdId),
+                members: try await backend.members(householdId: householdId),
+                assets: try await backend.assets(householdId: householdId),
+                readAccountIds: Set(feeds.map(\.accountId)),
+                bankProblems: BankProblem.problems(in: try await backend.bankConnections(householdId: householdId), feeds: feeds, now: now)
+            )
+        }
 
         func owner(of accountId: String) -> String? { accounts.first { $0.id == accountId }?.ownerUserId }
         func accountName(_ id: String?) -> String { accounts.first { $0.id == id }?.name ?? "Unknown account" }
@@ -103,8 +118,11 @@ final class InboxModel {
     }
 
     var items: [InboxItem] { allItems.filter { item in !item.draft.rows.contains { sending.contains($0.id) } } }
-    /** What the tab's badge says: things to decide, without the ones that just need time. */
-    var openCount: Int { items.count { $0.status != .waiting } }
+    /** Things to decide, without the ones that just need time. */
+    var openIds: [String] { items.filter { $0.status != .waiting }.map(\.id) }
+    var bankProblems: [BankProblem] { content?.bankProblems ?? [] }
+    /** What the tab's badge says. */
+    var openCount: Int { openIds.count }
     var exactTransfers: [InboxItem] { items.filter(\.isExactTransfer) }
 
     private func makeItems() {
@@ -122,15 +140,7 @@ final class InboxModel {
         let current = revision
         if case .failed = state { state = .loading }
         do {
-            let backend = session.backend
-            let content = Content(
-                rows: try await backend.inbox(householdId: household.id),
-                categories: try await backend.categories(householdId: household.id),
-                accounts: try await backend.accounts(householdId: household.id),
-                members: try await backend.members(householdId: household.id),
-                assets: try await backend.assets(householdId: household.id),
-                readAccountIds: Set(try await backend.bankFeeds(householdId: household.id).map(\.accountId))
-            )
+            let content = try await Content.load(from: session.backend, householdId: household.id)
             if current == revision { state = .ready(content) }
         } catch {
             guard current == revision, let message = session.message(for: error, fallback: "Could not load the Inbox.") else { return }
