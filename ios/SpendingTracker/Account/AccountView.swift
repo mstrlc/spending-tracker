@@ -5,6 +5,8 @@ import SwiftUI
 struct AccountView: View {
     let session: SessionStore
     let household: Household
+    /** What has to reach the server while there's still a session. */
+    let beforeLeaving: () async -> Void
     @State private var confirmsLogout = false
     @State private var isLoggingOut = false
 
@@ -30,7 +32,10 @@ struct AccountView: View {
                         .confirmationDialog("Log out?", isPresented: $confirmsLogout, titleVisibility: .visible) {
                             Button("Log out", role: .destructive) {
                                 isLoggingOut = true
-                                Task { await session.logout() }
+                                Task {
+                                    await beforeLeaving()
+                                    await session.logout()
+                                }
                             }
                         } message: {
                             Text("You'll need to log in again on this device.")

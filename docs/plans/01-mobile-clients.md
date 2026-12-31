@@ -55,9 +55,9 @@ Not a goal: parity with the web. The Inbox, bank feeds, rules, assets, debts, tr
 - Out of scope for the first pass: splits and lines (show "Edit on the web" for expenses with `lines` or a custom `split`), refunds, foreign currency, offline writes. Lists can cache in memory; no Room yet.
 - Tests: ViewModel unit tests with fake repositories and Turbine (login errors, month paging, save, conflict, undo delete); one Compose UI test for the editor's validation.
 
-### Phase 3: iOS (started 2026-12-31)
+### Phase 3: iOS (done 2026-12-31)
 
-> As built: Xcode runs `:shared:embedAndSignAppleFrameworkForXcode` instead of taking an XCFramework or KMMBridge package, which only pay off when the app lives in another repo. The iOS targets exist only where a full Xcode is selected, so Linux CI and the server's Docker build don't see them. Done: login, household picker, Overview (and Account, which Android gained later). Left: Expenses and the editor.
+> As built: Xcode runs `:shared:embedAndSignAppleFrameworkForXcode` instead of taking an XCFramework or KMMBridge package, which only pay off when the app lives in another repo. The iOS targets exist only where a full Xcode is selected, so Linux CI and the server's Docker build don't see them. Done: login, household picker, Overview, Expenses and the editor (and Account, which Android gained later). Left: the CI job below.
 
 - `shared`: add `iosArm64()` and `iosSimulatorArm64()`, Darwin engine, Keychain `TokenStore`, and export an XCFramework (or SPM via KMMBridge). Use SKIE so `suspend` becomes `async` and `Flow` becomes `AsyncSequence`.
 - `ios/`: an Xcode project with the same five screens in SwiftUI, `@Observable` screen models calling the shared repositories.

@@ -14,15 +14,16 @@ final class OverviewModel {
     private(set) var state = State.loading
     /** Why the last reload of a month already on screen failed. */
     private(set) var refreshError: String?
-    var month: Month
+    var month: Month { months.month }
 
+    let months: MonthPager
     let household: Household
     @ObservationIgnored private let session: SessionStore
 
-    init(session: SessionStore, household: Household, month: Month = .current) {
+    init(session: SessionStore, household: Household, months: MonthPager = MonthPager()) {
         self.session = session
         self.household = household
-        self.month = month
+        self.months = months
     }
 
     /** Whether what's on screen belongs to another month than the title says. */

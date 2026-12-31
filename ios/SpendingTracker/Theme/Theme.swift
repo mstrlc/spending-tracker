@@ -18,6 +18,9 @@ nonisolated enum Theme {
     static let border = dynamic(0xE5E5E5, 0x232323)
     static let destructive = dynamic(0xE7000B, 0xFF6467)
 
+    /** Money in: refunds here. */
+    static let income = dynamic(0x168B49, 0x54C57A)
+
     /** `--hue-1` to `--hue-8`: tell categories and people apart (`Hues.swift`). */
     static let hues = [
         dynamic(0xC65954, 0xF28881), dynamic(0xC48225, 0xEFB062), dynamic(0x749331, 0xA4C665), dynamic(0x00906F, 0x5FC8A6),

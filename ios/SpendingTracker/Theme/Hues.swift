@@ -14,4 +14,9 @@ enum Hues {
         let topLevel = categories.filter { $0.parentId == nil && ($0.kind == .income) == isIncome }
         return topLevel.firstIndex { $0.id == rootId }.map { $0 % Theme.hues.count }
     }
+
+    /** Index into `Theme.hues` for a member, in the members' list order; nil for joint. */
+    static func index(of userId: String?, in members: [Member]) -> Int? {
+        members.firstIndex { $0.userId == userId }.map { $0 % Theme.hues.count }
+    }
 }
