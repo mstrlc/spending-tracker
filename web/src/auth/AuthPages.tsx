@@ -48,7 +48,7 @@ export function LoginPage() {
     >
       <form onSubmit={submit} className="flex flex-col gap-4">
         <Field label="Email" name="email" error={login.error}>
-          <Input type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
+          <Input type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} />
         </Field>
         <Field label="Password" name="password" error={login.error}>
           <Input

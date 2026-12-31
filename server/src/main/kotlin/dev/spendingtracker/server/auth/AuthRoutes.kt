@@ -9,6 +9,10 @@ import dev.spendingtracker.server.db.Users
 import dev.spendingtracker.server.db.dbQuery
 import dev.spendingtracker.server.db.isUniqueViolation
 import dev.spendingtracker.shared.api.ApiError
+import dev.spendingtracker.shared.api.AppLoginCode
+import dev.spendingtracker.shared.api.AppLoginPage
+import dev.spendingtracker.shared.api.AppLoginRequest
+import dev.spendingtracker.shared.api.AppTokenRequest
 import dev.spendingtracker.shared.api.ChangePasswordRequest
 import dev.spendingtracker.shared.api.LoginRequest
 import dev.spendingtracker.shared.api.Me
@@ -34,7 +38,8 @@ import kotlin.uuid.Uuid
 
 val AUTH_RATE_LIMIT = RateLimitName("auth")
 
-fun Route.authRoutes(secureCookies: Boolean, signupOpen: Boolean = true) = route("/auth") {
+/** [appLoginUrl]: the web app's page that logs a mobile app in. */
+fun Route.authRoutes(secureCookies: Boolean, signupOpen: Boolean = true, appLoginUrl: String) = route("/auth") {
     rateLimit(AUTH_RATE_LIMIT) {
         post("/signup", {
             operationId = "signup"
@@ -96,6 +101,29 @@ fun Route.authRoutes(secureCookies: Boolean, signupOpen: Boolean = true) = route
             val token = SessionStore.create(row[Users.id])
             call.respond(TokenResponse(token, row.toMe()))
         }
+
+        post("/app-login/token", {
+            operationId = "finishAppLogin"
+            description = "Exchanges the code from the app login page for a bearer token."
+            request { body<AppTokenRequest>() }
+            response {
+                code(HttpStatusCode.OK) { body<TokenResponse>() }
+                code(HttpStatusCode.BadRequest) { body<ApiError>() }
+            }
+        }) {
+            val body = call.receive<AppTokenRequest>()
+            val userId = AppLogin.useCode(body.code, body.codeVerifier)
+            val me = dbQuery { Users.selectAll().where { Users.id eq userId }.single().toMe() }
+            call.respond(TokenResponse(SessionStore.create(userId), me))
+        }
+    }
+
+    get("/app-login", {
+        operationId = "getAppLoginPage"
+        description = "Where a mobile app sends the user to log in. Servers without it only have the password login."
+        response { code(HttpStatusCode.OK) { body<AppLoginPage>() } }
+    }) {
+        call.respond(AppLoginPage(appLoginUrl))
     }
 
     post("/logout", {
@@ -119,6 +147,19 @@ fun Route.authRoutes(secureCookies: Boolean, signupOpen: Boolean = true) = route
         }) {
             val me = dbQuery { Users.selectAll().where { Users.id eq call.userId }.single().toMe() }
             call.respond(me)
+        }
+
+        post("/app-login", {
+            operationId = "approveAppLogin"
+            description = "A single-use code that logs a mobile app in as you, for the app login page to hand over."
+            request { body<AppLoginRequest>() }
+            response {
+                code(HttpStatusCode.OK) { body<AppLoginCode>() }
+                code(HttpStatusCode.BadRequest) { body<ApiError>() }
+                code(HttpStatusCode.Unauthorized) { body<ApiError>() }
+            }
+        }) {
+            call.respond(AppLoginCode(AppLogin.createCode(call.userId, call.receive<AppLoginRequest>().codeChallenge)))
         }
 
         rateLimit(AUTH_RATE_LIMIT) {

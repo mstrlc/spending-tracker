@@ -16,12 +16,21 @@ final class FakeBackend: Backend {
     var onExpenses: (Month) async throws -> [Expense] = { _ in [] }
     var saveResult: Result<Expense, any Error> = .success(.fake())
     var deleteResult: Result<Void, any Error> = .success(())
+    var appLoginPageResult: Result<String, any Error> = .success("https://spend.example.com/app-login")
+    private(set) var finishedLogins: [(code: String, verifier: String)] = []
     private(set) var logoutCount = 0
     private(set) var created: [ExpenseInput] = []
     private(set) var updated: [(id: String, input: ExpenseInput)] = []
     private(set) var deleted: [(id: String, version: Int32)] = []
 
     func login(email: String, password: String) async throws -> Me { try loginResult.get() }
+    func appLoginPage() async throws -> String { try appLoginPageResult.get() }
+
+    func finishAppLogin(code: String, codeVerifier: String) async throws -> Me {
+        finishedLogins.append((code, codeVerifier))
+        return try loginResult.get()
+    }
+
     func me() async throws -> Me { try meResult.get() }
     func logout() async { logoutCount += 1 }
     func households() async throws -> [Household] { try householdsResult.get() }

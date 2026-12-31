@@ -1,6 +1,8 @@
 package dev.spendingtracker.shared.client
 
 import dev.spendingtracker.shared.api.Account
+import dev.spendingtracker.shared.api.AppLoginPage
+import dev.spendingtracker.shared.api.AppTokenRequest
 import dev.spendingtracker.shared.api.Category
 import dev.spendingtracker.shared.api.Expense
 import dev.spendingtracker.shared.api.ExpenseInput
@@ -27,6 +29,15 @@ class AuthRepository(private val api: ApiClient) {
     @Throws(Exception::class)
     suspend fun login(email: String, password: String): TokenResponse =
         api.post("/api/auth/token") { jsonBody(LoginRequest(email, password)) }
+
+    /** The web page to log in on, so password managers match the server's address. Older servers answer 404. */
+    @Throws(Exception::class)
+    suspend fun appLoginPage(): AppLoginPage = api.get("/api/auth/app-login")
+
+    /** Finishes a login on that page: [codeVerifier] belongs to the challenge the page was opened with. */
+    @Throws(Exception::class)
+    suspend fun finishAppLogin(code: String, codeVerifier: String): TokenResponse =
+        api.post("/api/auth/app-login/token") { jsonBody(AppTokenRequest(code, codeVerifier)) }
 
     @Throws(Exception::class)
     suspend fun me(): Me = api.get("/api/auth/me")

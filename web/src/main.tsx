@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router";
 import { AccountsPage } from "./accounts/AccountsPage";
 import { ActivityPage } from "./activity/ActivityPage";
+import { AppLoginPage } from "./auth/AppLoginPage";
 import { LoginPage, SignupPage } from "./auth/AuthPages";
 import { RequireAuth } from "./auth/RequireAuth";
 import { OAuthAuthorizePage } from "./auth/OAuthPages";
@@ -54,6 +55,7 @@ const PAGE_TITLES: Record<string, string> = {
   activity: "Activity",
   import: "Import",
   login: "Log in",
+  "app-login": "Log in to the app",
   signup: "Sign up",
   onboarding: "New household",
   invite: "Invite",
@@ -85,6 +87,7 @@ createRoot(document.getElementById("root")!).render(
           <Route element={<RequireAuth />}>
             <Route index element={<HomeRedirect />} />
             <Route path="/onboarding" element={<OnboardingPage />} />
+            <Route path="/app-login" element={<AppLoginPage />} />
             <Route path="/oauth/authorize" element={<OAuthAuthorizePage />} />
             <Route path="/h/:householdId" element={<HouseholdLayout />}>
               <Route index element={<Navigate to="overview" replace />} />

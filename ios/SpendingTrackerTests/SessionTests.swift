@@ -1,3 +1,4 @@
+import AuthenticationServices
 import Foundation
 import Shared
 import Testing
@@ -52,11 +53,11 @@ struct SessionTests {
         let backend = FakeBackend()
         backend.loginResult = .failure(offline)
         let session = SessionStore(settings: settings, makeBackend: { _ in backend })
-        await #expect(throws: URLError.self) { try await session.login(serverUrl: "https://a.example", email: "a", password: "b") }
+        await #expect(throws: URLError.self) { try await session.login(serverUrl: "https://a.example") { try await $0.login(email: "a", password: "b") } }
         #expect(session.serverUrl == SessionStore.defaultServerUrl)
 
         backend.loginResult = .success(.alice)
-        try await session.login(serverUrl: "https://a.example", email: "a", password: "b")
+        try await session.login(serverUrl: "https://a.example") { try await $0.login(email: "a", password: "b") }
         #expect(session.phase == .choosingHousehold)
         #expect(SessionStore(settings: settings, makeBackend: { _ in backend }).serverUrl == "https://a.example")
     }
@@ -72,11 +73,17 @@ struct SessionTests {
     }
 }
 
+private func noPage(_ url: URL) async throws -> URL {
+    Issue.record("the password form opened \(url)")
+    return url
+}
+
 @MainActor
 struct LoginModelTests {
     private func model(_ backend: FakeBackend = FakeBackend(), isDebugBuild: Bool = true) -> (LoginModel, SessionStore) {
         let session = makeSession(backend)
         let model = LoginModel(session: session, isDebugBuild: isDebugBuild)
+        model.usesPassword = true
         model.email = "alice@example.com"
         model.password = "secret"
         return (model, session)
@@ -92,7 +99,7 @@ struct LoginModelTests {
     @Test func logsInWithANormalizedUrl() async {
         let (model, session) = model()
         model.serverUrl = " spend.example.com/ "
-        await model.submit()
+        await model.submit(openPage: noPage)
         #expect(session.phase == .choosingHousehold)
         #expect(session.serverUrl == "https://spend.example.com")
     }
@@ -100,7 +107,7 @@ struct LoginModelTests {
     @Test func aReleaseBuildRefusesPlainHttp() async {
         let (model, session) = model(isDebugBuild: false)
         model.serverUrl = "HTTP://spend.example.com"
-        await model.submit()
+        await model.submit(openPage: noPage)
         #expect(model.error == "This build only accepts https:// server URLs.")
         #expect(session.phase == .launching)
     }
@@ -109,7 +116,7 @@ struct LoginModelTests {
         let backend = FakeBackend()
         backend.loginResult = .failure(ApiFailure(status: 401, code: "invalid_credentials", message: "Wrong email or password"))
         let (model, _) = model(backend)
-        await model.submit()
+        await model.submit(openPage: noPage)
         #expect(model.error == "Wrong email or password")
         #expect(!model.isLoading)
         model.password = "another"
@@ -120,11 +127,86 @@ struct LoginModelTests {
         let backend = FakeBackend()
         backend.loginResult = .failure(ApiFailure(status: 404, code: "http_404"))
         let (model, _) = model(backend)
-        await model.submit()
+        await model.submit(openPage: noPage)
         #expect(model.error?.contains("too old") == true)
         backend.loginResult = .failure(offline)
-        await model.submit()
+        await model.submit(openPage: noPage)
         #expect(model.error?.contains("Couldn't reach http://localhost:8080") == true)
+    }
+}
+
+@MainActor
+struct WebLoginTests {
+    /** What the page would send back to the app that opened it with `url`. */
+    private func answer(_ query: String, to url: URL) throws -> URL {
+        let state = try #require(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "state" }?.value)
+        return try #require(URL(string: "dev.spendingtracker.ios://login?\(query)&state=\(state)"))
+    }
+
+    @Test func logsInWithTheCodeFromThePage() async throws {
+        let backend = FakeBackend()
+        let session = makeSession(backend)
+        let model = LoginModel(session: session, isDebugBuild: false)
+        model.serverUrl = "spend.example.com"
+        var opened: URL?
+        await model.submit { url in
+            opened = url
+            return try answer("code=c-1", to: url)
+        }
+        #expect(session.phase == .choosingHousehold)
+        #expect(session.serverUrl == "https://spend.example.com")
+        let login = try #require(backend.finishedLogins.first)
+        #expect(login.code == "c-1")
+        // The page only ever sees the challenge.
+        let url = try #require(opened)
+        #expect(url.absoluteString.hasPrefix("https://spend.example.com/app-login?challenge="))
+        #expect(!url.absoluteString.contains(login.verifier))
+        #expect(login.verifier.wholeMatch(of: /[A-Za-z0-9_-]{43}/) != nil)
+    }
+
+    @Test func theChallengeIsTheVerifiersSha256() {
+        let login = WebLogin()
+        #expect(login.challenge.wholeMatch(of: /[A-Za-z0-9_-]{43}/) != nil)
+        #expect(login.challenge != login.verifier)
+        #expect(WebLogin().verifier != login.verifier)
+    }
+
+    @Test func anAnswerToAnotherLoginIsRefused() async {
+        let backend = FakeBackend()
+        let model = LoginModel(session: makeSession(backend))
+        await model.submit { _ in URL(string: "dev.spendingtracker.ios://login?code=stolen&state=other")! }
+        #expect(model.error != nil)
+        #expect(backend.finishedLogins.isEmpty)
+    }
+
+    @Test func cancellingIsNotAnError() async {
+        let backend = FakeBackend()
+        let model = LoginModel(session: makeSession(backend))
+        await model.submit { try answer("error=access_denied", to: $0) }
+        #expect(model.error == nil)
+        await model.submit { _ in throw ASWebAuthenticationSessionError(.canceledLogin) }
+        #expect(model.error == nil)
+        #expect(!model.isLoading)
+        #expect(backend.finishedLogins.isEmpty)
+    }
+
+    @Test func anOlderServerFallsBackToTheForm() async {
+        let backend = FakeBackend()
+        backend.appLoginPageResult = .failure(ApiFailure(status: 404, code: "http_404"))
+        let model = LoginModel(session: makeSession(backend))
+        await model.submit(openPage: noPage)
+        #expect(model.usesPassword)
+        #expect(model.error?.contains("email and password") == true)
+    }
+
+    @Test(arguments: ["http://spend.example.com/app-login", "javascript:alert(1)", ""])
+    func aReleaseBuildOnlyOpensAnHttpsPage(page: String) async {
+        let backend = FakeBackend()
+        backend.appLoginPageResult = .success(page)
+        let model = LoginModel(session: makeSession(backend), isDebugBuild: false)
+        model.serverUrl = "https://spend.example.com"
+        await model.submit(openPage: noPage)
+        #expect(model.error != nil)
     }
 }
 

@@ -173,6 +173,13 @@ export function useOAuthConsent(request: OAuthAuthorizeRequest | null) {
   });
 }
 
+/** Logs a mobile app in as you: the code for the app that opened the page with this challenge. */
+export function useApproveAppLogin() {
+  return useMutation({
+    mutationFn: async (codeChallenge: string) => unwrap(await api.POST("/api/auth/app-login", { body: { codeChallenge } })),
+  });
+}
+
 export function useOAuthDecision() {
   const qc = useQueryClient();
   return useMutation({

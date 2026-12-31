@@ -2,6 +2,7 @@ package dev.spendingtracker.server
 
 import dev.spendingtracker.server.auth.OAuthServer
 import dev.spendingtracker.server.bank.LinkState
+import dev.spendingtracker.shared.api.AppLoginRequest
 import dev.spendingtracker.shared.api.Account
 import dev.spendingtracker.shared.api.AccountInput
 import dev.spendingtracker.shared.api.AccountKind
@@ -148,6 +149,9 @@ class OAuthTest {
         app.post("/api/households") { bearerAuth(access); setBody(CreateHouseholdRequest("Other", "CZK")) }
             .assertError(HttpStatusCode.Forbidden, "read_only_token")
         // Nor can it approve apps or list them.
+        // Approving an app login would turn reading into a full session.
+        app.post("/api/auth/app-login") { bearerAuth(access); setBody(AppLoginRequest("v".repeat(43))) }
+            .assertError(HttpStatusCode.Forbidden, "read_only_token")
         app.get("/api/oauth/grants") { bearerAuth(access) }.assertError(HttpStatusCode.Forbidden, "read_only_token")
 
         // MCP: initialize, list the tools, call one; each is its own stateless POST.
