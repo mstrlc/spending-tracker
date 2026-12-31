@@ -5,6 +5,23 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
     // Android target via the Android-KMP library plugin (AGP 9+ no longer composes with com.android.library).
     alias(libs.plugins.android.kmp.library)
+    // Swift-friendly framework API: suspend functions become async, enums and sealed types become Swift enums.
+    alias(libs.plugins.skie)
+}
+
+/**
+ * The iOS targets need a full Xcode, so they exist only where one is selected (`xcode-select`, or DEVELOPER_DIR, which
+ * Xcode itself sets when it runs Gradle). Everywhere else (Linux CI, the server's Docker build, a Mac with only the
+ * command line tools) the build is the same as without them.
+ */
+val iosEnabled = System.getProperty("os.name").startsWith("Mac") &&
+    providers.environmentVariable("DEVELOPER_DIR")
+        .orElse(providers.exec { commandLine("xcode-select", "-p"); isIgnoreExitValue = true }.standardOutput.asText)
+        .get().trim().let { it.isNotEmpty() && !it.endsWith("CommandLineTools") }
+
+skie {
+    // No usage reports to Touchlab from this project's builds.
+    analytics { enabled.set(false) }
 }
 
 kotlin {
@@ -17,7 +34,18 @@ kotlin {
         withHostTestBuilder {}
     }
 
-    // iOS targets are added in the iOS phase; keep commonMain free of JVM-only APIs so they compile as they are.
+    // The iOS app (ios/) links this framework; its Xcode build runs :shared:embedAndSignAppleFrameworkForXcode.
+    if (iosEnabled) {
+        listOf(iosArm64(), iosSimulatorArm64()).forEach { target ->
+            target.binaries.framework {
+                baseName = "Shared"
+                isStatic = true
+                binaryOption("bundleId", "dev.spendingtracker.shared")
+            }
+        }
+    }
+
+    // commonMain stays free of JVM-only APIs, so it compiles for iOS as it is.
     jvm {
         compilerOptions {
             jvmTarget.set(JvmTarget.JVM_21)
@@ -39,6 +67,11 @@ kotlin {
         }
         androidMain.dependencies {
             implementation(libs.ktor.client.okhttp)
+        }
+        if (iosEnabled) {
+            iosMain.dependencies {
+                implementation(libs.ktor.client.darwin)
+            }
         }
         commonTest.dependencies {
             implementation(libs.kotlin.test)

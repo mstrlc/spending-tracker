@@ -10,7 +10,7 @@ Read `ARCHITECTURE.md` first: stack, conventions, the data-model decisions and t
 
 ## Working notes
 
-- Commit messages and PR titles follow [Conventional Commits](https://www.conventionalcommits.org): `type(scope): summary`, with `feat`, `fix`, `docs`, `test`, `refactor`, `chore`, `ci`, `build` or `perf`, and the area as the scope (`server`, `web`, `shared`, `android`, `mcp`, `plans`…). Older history predates this.
+- Commit messages and PR titles follow [Conventional Commits](https://www.conventionalcommits.org): `type(scope): summary`, with `feat`, `fix`, `docs`, `test`, `refactor`, `chore`, `ci`, `build` or `perf`, and the area as the scope (`server`, `web`, `shared`, `android`, `ios`, `mcp`, `plans`…). Older history predates this.
 
 - Run `scripts/dev.sh setup` once per checkout (see "Worktrees" below); it starts Postgres and writes `.claude/launch.json`. Then run the app with its `api` and `web` servers. The API doesn't reload: restart it after server changes. New migrations run on start.
 - After changing API endpoints or models, restart the API, then `scripts/dev.sh gen-api` to regenerate `web/src/api/schema.d.ts` from this checkout's API.
@@ -26,6 +26,18 @@ Read `ARCHITECTURE.md` first: stack, conventions, the data-model decisions and t
 - Structure: one package per screen (`login/`, `households/`, `overview/`, `expenses/`, `navigation/`), each screen a `ViewModel` exposing one `StateFlow<UiState>` plus a `Channel` of events. The data layer is interfaces (`data/Contracts.kt`) over the shared repositories, so tests fake them (`android/src/test/.../Fakes.kt`). Every screen gets a ViewModel test; Compose UI tests run on Robolectric.
 - The bearer token sits in DataStore encrypted with a Tink key from the Android Keystore (`data/EncryptedTokenStore.kt`); the server URL is remembered in `data/ServerUrlStore.kt` (default `http://10.0.2.2:8080`). Debug builds allow cleartext to 10.0.2.2/localhost via `src/debug/res/xml/network_security_config.xml`; release is HTTPS-only and the login screen refuses `http://`.
 - Web UI conventions (which components, `ui.tsx` helpers, confirm dialogs, the side panel) are under "Web UI" in `ARCHITECTURE.md`.
+
+## iOS
+
+- The app lives in `ios/` (bundle id `dev.spendingtracker.ios`, iOS 18+): `ios/SpendingTracker.xcodeproj`, scheme `SpendingTracker`, generated from `ios/project.yml` with [XcodeGen](https://github.com/yonaskolb/XcodeGen). Both are committed, so building needs no XcodeGen; change settings in `project.yml` and run `xcodegen generate` in `ios/`. Source folders are synced, so adding a file changes neither.
+- Its first build phase runs `./gradlew :shared:embedAndSignAppleFrameworkForXcode`, which links `shared` as the static framework `Shared`. [SKIE](https://skie.touchlab.co) turns suspend functions into `async` and Kotlin enums into Swift ones; it's tied to the Kotlin compiler, so before raising `kotlin` check that a SKIE release supports the version.
+- `shared` has its iOS targets only where a full Xcode is selected (`iosEnabled` in `shared/build.gradle.kts`). If `xcode-select -p` prints the command line tools, set `DEVELOPER_DIR=/Applications/Xcode….app/Contents/Developer` for anything iOS. Without it, `./gradlew build` builds the rest as before.
+- Test with `xcodebuild test -project ios/SpendingTracker.xcodeproj -scheme SpendingTracker -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath ios/build/DerivedData`, and the shared tests on iOS with `./gradlew :shared:iosSimulatorArm64Test`. In the simulator, log in with this checkout's `API_URL` (`.env.local`); `scripts/dev.sh demo` fills an empty database with made-up data. Neither runs in CI.
+- Structure mirrors Android: one folder per screen (`Login/`, `Households/`, `Overview/`, `Account/`), each with an `@Observable` model exposing its state and a view without logic. `Data/SessionStore.swift` holds the session, and its `phase` decides the screen (`App/RootView.swift`). Models reach the API through the `Backend` protocol (`Data/Backend.swift`), which tests fake (`SpendingTrackerTests/Fakes.swift`). Every screen gets a model test.
+- Every shared function Swift calls needs `@Throws(Exception::class)`: an exception that isn't declared ends the app instead of reaching Swift as an error.
+- Swift 6 with main-actor isolation by default. Code the system or Kotlin calls from other threads must be `nonisolated`, or it crashes at run time rather than failing to compile (`Theme`'s colours, `KeychainTokenStore`).
+- Look: `Theme/Theme.swift` has the same palette as Android's `Theme.kt` (change both), `Theme/Hues.swift` the same hue order, with Geist and Geist Mono bundled.
+- The bearer token is in the Keychain (this device only), stored per server so it's never sent to another one. Debug builds allow plain http to localhost and the local network (`Config/Debug-Info.plist`); release builds are HTTPS-only and the login screen refuses `http://`.
 
 ## MCP server
 

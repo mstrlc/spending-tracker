@@ -1,0 +1,55 @@
+name: SpendingTracker
+options:
+  bundleIdPrefix: dev.spendingtracker
+  deploymentTarget: { iOS: "18.0" }
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+    SWIFT_APPROACHABLE_CONCURRENCY: YES
+    # shared has no x86_64 simulator target.
+    "EXCLUDED_ARCHS[sdk=iphonesimulator*]": x86_64
+    # The Gradle step reads and writes outside what Xcode's script sandbox allows.
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+    FRAMEWORK_SEARCH_PATHS: $(inherited) $(SRCROOT)/../shared/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)
+targets:
+  SpendingTracker:
+    type: application
+    platform: iOS
+    sources: [{ path: SpendingTracker, type: syncedFolder }]
+    preBuildScripts:
+      - name: Build the shared Kotlin framework
+        basedOnDependencyAnalysis: false
+        script: |
+          cd "$SRCROOT/.."
+          ./gradlew :shared:embedAndSignAppleFrameworkForXcode
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.spendingtracker.ios
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Spending
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        TARGETED_DEVICE_FAMILY: "1,2"
+        OTHER_LDFLAGS: $(inherited) -framework Shared
+      configs:
+        Debug: { INFOPLIST_FILE: Config/Debug-Info.plist }
+  SpendingTrackerTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [{ path: SpendingTrackerTests, type: syncedFolder }]
+    dependencies: [{ target: SpendingTracker }]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.spendingtracker.ios.tests
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  SpendingTracker:
+    build: { targets: { SpendingTracker: all, SpendingTrackerTests: [test] } }
+    test: { targets: [SpendingTrackerTests] }
