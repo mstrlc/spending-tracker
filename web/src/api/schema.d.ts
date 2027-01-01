@@ -1008,6 +1008,55 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/households/{householdId}/forecast": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Money at hand projected to the end of the running month and of the ones after it, from planned income and expenses, recurring payments and typical spending, against what the goals' plans claim. */
+        get: operations["getForecast"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/households/{householdId}/planned-items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["createPlannedItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/households/{householdId}/planned-items/{itemId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["updatePlannedItem"];
+        post?: never;
+        delete: operations["deletePlannedItem"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/households/{householdId}/split-rules": {
         parameters: {
             query?: never;
@@ -3159,6 +3208,179 @@ export interface components {
              */
             version?: null | number;
         };
+        /** ForecastMonth */
+        ForecastMonth: {
+            /** String */
+            month: string;
+            /**
+             * Long
+             * Format: int64
+             */
+            incomeMinor: number;
+            /**
+             * Long
+             * Format: int64
+             */
+            recurringMinor: number;
+            /**
+             * Long
+             * Format: int64
+             */
+            otherSpendingMinor: number;
+            /**
+             * Long
+             * Format: int64
+             */
+            investedMinor: number;
+            /**
+             * Long
+             * Format: int64
+             */
+            plannedMinor: number;
+            /**
+             * Long
+             * Format: int64
+             */
+            cardsMinor: number;
+            /**
+             * Long
+             * Format: int64
+             */
+            endMinor: number;
+            /**
+             * Long
+             * Format: int64
+             */
+            lowMinor: null | number;
+            /**
+             * Long
+             * Format: int64
+             */
+            highMinor: null | number;
+            /**
+             * Long
+             * Format: int64
+             */
+            goalsMinor: number;
+            /**
+             * Long
+             * Format: int64
+             */
+            freeMinor: number;
+        };
+        /** GoalForecast */
+        GoalForecast: {
+            /** String */
+            goalId: string;
+            /** String */
+            name: string;
+            /** String */
+            reachedMonth: null | string;
+            /** String */
+            shortMonth: null | string;
+            /**
+             * Long
+             * Format: int64
+             */
+            shortMinor: number;
+        };
+        /** PlannedItem */
+        PlannedItem: {
+            /** String */
+            id: string;
+            kind: components["schemas"]["PlannedKind"];
+            /** String */
+            name: string;
+            /**
+             * Long
+             * Format: int64
+             */
+            amountMinor: number;
+            /** LocalDate */
+            date: string;
+            /**
+             * Int
+             * Format: int32
+             */
+            intervalMonths: null | number;
+            /** LocalDate */
+            lastDate: null | string;
+            /** String */
+            ownerUserId: null | string;
+            /** String */
+            goalId: null | string;
+            /** String */
+            notes: string;
+            /**
+             * Int
+             * Format: int32
+             */
+            version: number;
+        };
+        /**
+         * PlannedKind
+         * @enum {string}
+         */
+        PlannedKind: "income" | "expense";
+        /** Forecast */
+        Forecast: {
+            /**
+             * Long
+             * Format: int64
+             */
+            startMinor: null | number;
+            /** ArrayList<ForecastMonth> */
+            months: components["schemas"]["ForecastMonth"][];
+            /** ArrayList<GoalForecast> */
+            goals: components["schemas"]["GoalForecast"][];
+            /** String */
+            shortMonth: null | string;
+            /** String */
+            emptyMonth: null | string;
+            /**
+             * Long
+             * Format: int64
+             */
+            otherSpendingMinor: number;
+            /**
+             * Int
+             * Format: int32
+             */
+            basedOnMonths: number;
+            /** ArrayList<PlannedItem> */
+            planned: components["schemas"]["PlannedItem"][];
+        };
+        /** PlannedItemInput */
+        PlannedItemInput: {
+            kind: components["schemas"]["PlannedKind"];
+            /** String */
+            name: string;
+            /**
+             * Long
+             * Format: int64
+             */
+            amountMinor: number;
+            /** LocalDate */
+            date: string;
+            /**
+             * Int
+             * Format: int32
+             */
+            intervalMonths?: null | number;
+            /** LocalDate */
+            lastDate?: null | string;
+            /** String */
+            ownerUserId?: null | string;
+            /** String */
+            goalId?: null | string;
+            /** String */
+            notes?: string;
+            /**
+             * Int
+             * Format: int32
+             */
+            version?: null | number;
+        };
         /** SplitRule */
         SplitRule: {
             /** String */
@@ -4571,7 +4793,7 @@ export interface components {
          * ActivityEntity
          * @enum {string}
          */
-        ActivityEntity: "household" | "member" | "invite" | "account" | "account_balance" | "category" | "expense" | "expense_line" | "income" | "asset" | "asset_contribution" | "asset_valuation" | "asset_fee" | "trip" | "merchant" | "split_rule" | "split_share" | "settlement" | "transfer" | "bank_row" | "import" | "recurring_payment" | "goal" | "goal_allocation";
+        ActivityEntity: "household" | "member" | "invite" | "account" | "account_balance" | "category" | "expense" | "expense_line" | "income" | "asset" | "asset_contribution" | "asset_valuation" | "asset_fee" | "trip" | "merchant" | "split_rule" | "split_share" | "settlement" | "transfer" | "bank_row" | "import" | "recurring_payment" | "goal" | "goal_allocation" | "planned_item";
         /** ActivityEntry */
         ActivityEntry: {
             /**
@@ -7996,6 +8218,175 @@ export interface operations {
             path: {
                 householdId: string;
                 goalId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    getForecast: {
+        parameters: {
+            query?: {
+                /** @description The caller's date, YYYY-MM-DD; defaults to the server's */
+                today?: string;
+                /** @description How many months after the running one, 1–60 (default 12) */
+                months?: number;
+            };
+            header?: never;
+            path: {
+                householdId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Forecast"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not a member of this household, or no such household */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    createPlannedItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PlannedItemInput"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlannedItem"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not a member of this household, or no such household */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    updatePlannedItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: string;
+                itemId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PlannedItemInput"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlannedItem"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    deletePlannedItem: {
+        parameters: {
+            query: {
+                version: number;
+            };
+            header?: never;
+            path: {
+                householdId: string;
+                itemId: string;
             };
             cookie?: never;
         };

@@ -22,6 +22,7 @@ import {
   TrendingUpIcon,
   RepeatIcon,
   ChartColumnIcon,
+  ChartSplineIcon,
   UsersIcon,
   WalletIcon,
 } from "lucide-react";
@@ -141,6 +142,7 @@ const SECTION_GROUPS: { label?: string; sections: Section[] }[] = [
       { to: "balances", label: "Balances", icon: <ScaleIcon /> },
       { to: "assets", label: "Assets", icon: <TrendingUpIcon /> },
       { to: "goals", label: "Goals", icon: <TargetIcon /> },
+      { to: "forecast", label: "Forecast", icon: <ChartSplineIcon /> },
       { to: "recurring", label: "Recurring", icon: <RepeatIcon /> },
       { to: "reports", label: "Reports", icon: <ChartColumnIcon /> },
     ],

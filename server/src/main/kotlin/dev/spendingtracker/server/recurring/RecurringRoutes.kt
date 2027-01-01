@@ -251,7 +251,7 @@ private fun loadCharges(householdId: Uuid, from: LocalDate, merchantIds: Collect
 }
 
 /** The household's recurring payments (or just [id]) as they stand on [today]. Call inside a transaction. */
-private fun loadPayments(householdId: Uuid, today: LocalDate, id: Uuid? = null): List<RecurringPayment> {
+internal fun loadPayments(householdId: Uuid, today: LocalDate, id: Uuid? = null): List<RecurringPayment> {
     var filter = RecurringPayments.householdId eq householdId
     if (id != null) filter = filter and (RecurringPayments.id eq id)
     val rows = RecurringPayments.selectAll().where(filter).toList()

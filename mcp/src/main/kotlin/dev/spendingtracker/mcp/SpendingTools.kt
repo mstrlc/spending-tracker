@@ -367,6 +367,20 @@ class SpendingTools(private val api: SpendingApi, private val today: () -> Local
             properties = props { householdId() },
         ) { args -> ApiJson.encodeToString(api.goals(household(args), today())) },
         SpendingTool(
+            name = "get_forecast",
+            title = "Forecast",
+            description = "Money at hand projected to the end of this month (only what's still to come) and of the months " +
+                "after it: planned income and expenses, recurring payments, everyday spending as in a typical month, usual " +
+                "investing, and credit cards paid off now. Each month has endMinor with a likely range (lowMinor to " +
+                "highMinor), what the goals' plans claim by then (goalsMinor) and what's left (freeMinor). Also when each " +
+                "goal is reached or falls short, shortMonth and emptyMonth (when goals claim too much, and when money runs " +
+                "out), and the planned items. An estimate: without planned income it only falls, so check planned first.",
+            properties = props {
+                householdId()
+                integer("months", "How many months after this one, 1-60; default 12")
+            },
+        ) { args -> ApiJson.encodeToString(api.forecast(household(args), today(), (args.int("months") ?: 12).coerceIn(1, 60))) },
+        SpendingTool(
             name = "get_debts",
             title = "Who owes whom",
             description = "Debts between members after every expense and settlement so far (balances), and what " +

@@ -167,6 +167,7 @@ private fun loadFlows(householdId: Uuid, from: YearMonth, to: YearMonth): Pair<F
             topCategoryId = top?.get(Categories.id),
             investment = top?.get(Categories.kind) == "investment",
             ownerUserId = part.ownerUserId,
+            merchantId = part.merchantId,
         )
     }
     val earnings = Income.selectAll()
@@ -203,13 +204,22 @@ private fun loadFlows(householdId: Uuid, from: YearMonth, to: YearMonth): Pair<F
 }
 
 /** The household's typical month as of [today], the one the overview's runway is measured with. */
-internal suspend fun householdTypicalMonth(householdId: Uuid, today: LocalDate): TypicalMonth? {
+internal suspend fun householdTypicalMonth(householdId: Uuid, today: LocalDate): TypicalMonth? =
+    typicalWindow(householdId, today)?.typical
+
+/** A typical month with what it was worked out from: the months averaged (outliers left out) and their spending. */
+internal data class TypicalWindow(val typical: TypicalMonth, val months: List<YearMonth>, val spends: List<Spend>)
+
+internal suspend fun typicalWindow(householdId: Uuid, today: LocalDate): TypicalWindow? {
     val month = today.yearMonth
     val from = month.shift(-(BASELINE_MONTHS - 1))
     val (flows, firstMonth) = dbQuery { loadFlows(householdId, from, month) }
     val start = maxOf(firstMonth ?: return null, from)
     val complete = monthsBetween(start, month).dropLast(1)
-    return typicalMonth(complete.map { monthFlow(it, flows.spends, flows.earnings, flows.contributions.map { c -> c.first }) })
+    val typical = typicalMonth(complete.map { monthFlow(it, flows.spends, flows.earnings, flows.contributions.map { c -> c.first }) })
+        ?: return null
+    val months = complete.takeLast(TYPICAL_WINDOW).filter { it.toString() !in typical.outlierMonths }
+    return TypicalWindow(typical, months, flows.spends.filter { !it.investment && it.date.yearMonth in months })
 }
 
 /** Each feed's reach and last sync, the one reaching least far first, and the pending rows. Call inside a transaction. */

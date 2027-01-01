@@ -295,7 +295,7 @@ private fun writeAllocations(householdId: Uuid, goalId: Uuid, wanted: Map<Uuid?,
 }
 
 /** The household's goals (or just [id]) as they stand on [today]. Call inside a transaction. */
-private fun loadGoals(householdId: Uuid, today: LocalDate, typicalSpendingMinor: Long?, id: Uuid? = null): List<Goal> {
+internal fun loadGoals(householdId: Uuid, today: LocalDate, typicalSpendingMinor: Long?, id: Uuid? = null): List<Goal> {
     val rows = Goals.selectAll().where { if (id == null) Goals.householdId eq householdId else match(householdId, id) }.toList()
     if (rows.isEmpty()) return emptyList()
     val allocations = GoalAllocations.selectAll()

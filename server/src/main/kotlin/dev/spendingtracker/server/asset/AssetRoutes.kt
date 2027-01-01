@@ -942,6 +942,8 @@ internal data class Wealth(
     val liquidAccounts: Map<Uuid, Long>,
     /** Whether any balance or savings asset stands behind [liquidMinor]; false means unknown rather than none. */
     val liquidKnown: Boolean,
+    /** What credit cards are owed (negative), or 0. */
+    val cardsMinor: Long,
 )
 
 /**
@@ -985,6 +987,7 @@ private fun Book.wealth(on: LocalDate, accountKinds: Map<Uuid, String>): Wealth 
         accountsRead = balances.count { it.first in feedsByAccount.keys && it.first !in ledger.accountIds },
         liquidAccounts = liquidBalances.associate { it.first to it.third },
         liquidKnown = liquidBalances.isNotEmpty() || otherSavings.isNotEmpty(),
+        cardsMinor = balances.filter { it.second == "credit_card" }.sumOf { it.third }.coerceAtMost(0),
     )
 }
 

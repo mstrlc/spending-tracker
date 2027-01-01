@@ -37,6 +37,7 @@ const NOUNS: Record<ActivityEntry["entity"], string> = {
   recurring_payment: "recurring payment",
   goal: "goal",
   goal_allocation: "money for",
+  planned_item: "planned item",
 };
 
 const LABELS: Record<string, string> = {
@@ -68,6 +69,8 @@ const LABELS: Record<string, string> = {
   targetMinor: "Target",
   targetMonths: "Months of spending",
   targetDate: "By",
+  lastDate: "Until",
+  goalId: "Paid from",
   monthlyMinor: "A month",
   priority: "Priority",
   iban: "IBAN",
@@ -163,7 +166,10 @@ export function formatValue(field: string, value: string | null, lookups: Lookup
     case "startDate":
     case "endDate":
       return value === null ? "–" : formatDay(value);
+    case "goalId":
+      return value === null ? "No goal" : "a goal";
     case "targetDate":
+    case "lastDate":
       // Often years ahead, so with its year.
       return value === null ? "–" : formatDate(value);
     case "expiresAt":
