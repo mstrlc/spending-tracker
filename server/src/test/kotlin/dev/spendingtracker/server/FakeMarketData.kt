@@ -14,7 +14,8 @@ class FakeMarketData(
     val rates: List<CzkRate> = emptyList(),
 ) : MarketData {
     var historyCalls = 0
-    var rateCalls = 0
+    /** The years fixings were asked for, one entry per call. */
+    val rateYears = mutableListOf<Int>()
 
     override suspend fun search(query: String) = securities.values
         .filter { it.info.name.contains(query, ignoreCase = true) || it.info.symbol.equals(query, ignoreCase = true) }
@@ -27,7 +28,7 @@ class FakeMarketData(
     }
 
     override suspend fun czkRates(year: Int): List<CzkRate> {
-        rateCalls++
+        rateYears += year
         return rates.filter { it.date.year == year }
     }
 }

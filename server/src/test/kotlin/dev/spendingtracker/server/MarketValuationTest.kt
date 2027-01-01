@@ -17,11 +17,14 @@ import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.http.HttpStatusCode
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.todayIn
 import java.math.BigDecimal
 import java.util.TreeMap
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlin.time.Clock
 
 class MarketValuationTest {
     private fun market() = FakeMarketData(
@@ -92,10 +95,11 @@ class MarketValuationTest {
             )
             assertEquals(298_000, history.last().valueMinor)
 
-            // Prices fetched once on registration (plus the lookup of NOPE.DE), the fixings once per year,
-            // and nothing again while fresh.
+            // Prices fetched once on registration (plus the lookup of NOPE.DE), the fixings once per year from the
+            // first contribution to today, and nothing again while fresh.
             assertEquals(2, market.historyCalls)
-            assertEquals(1, market.rateCalls)
+            val thisYear = Clock.System.todayIn(TimeZone.currentSystemDefault()).year
+            assertEquals((2026..thisYear).toList(), market.rateYears.sorted())
         }
     }
 
