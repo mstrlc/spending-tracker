@@ -100,7 +100,7 @@ function expenseToInput(e: Expense): ExpenseInput {
 /**
  * Adds expenses (staying open for the next one) or edits [expense]. Lives in a side sheet;
  * [onSaved] reports each saved row, [onDone] closes the sheet. With [bankRows], it adds the one expense those bank
- * rows become, starting from [draft], and closes once saved. A negative amount can be a refund of an earlier expense at
+ * rows become, starting from [draft], and closes once saved; [once] does that without bank rows. A negative amount can be a refund of an earlier expense at
  * the same merchant: picking it fills in its category (or lines) and whose; [onOpenExpense] jumps between a refund and
  * its original.
  */
@@ -108,6 +108,7 @@ export function ExpenseForm({
   expense,
   draft,
   bankRows,
+  once = bankRows !== undefined,
   defaultDate,
   onSaved,
   onOpenExpense,
@@ -116,6 +117,7 @@ export function ExpenseForm({
   expense?: Expense;
   draft?: ExpenseDraft;
   bankRows?: BankRowRef[];
+  once?: boolean;
   defaultDate?: string;
   onSaved?: (expense: Expense) => void;
   onOpenExpense?: (expense: Expense) => void;
@@ -364,7 +366,7 @@ export function ExpenseForm({
       {
         onSuccess: (saved) => {
           onSaved?.(saved);
-          if (expense || bankRows) {
+          if (expense || once) {
             onDone();
             return;
           }
@@ -406,7 +408,7 @@ export function ExpenseForm({
             )}
             <span className="flex-1" />
             <Button type="button" variant="outline" onClick={onDone}>
-              {expense || bankRows ? "Cancel" : "Done"}
+              {expense || once ? "Cancel" : "Done"}
             </Button>
             <SubmitButton disabled={save.isPending}>
               {expense ? "Save" : "Add expense"}

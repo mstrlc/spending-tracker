@@ -20,6 +20,10 @@ import dev.spendingtracker.shared.api.OrderMail
 import dev.spendingtracker.shared.api.OrderMailStatus
 import dev.spendingtracker.shared.api.OrderMailbox
 import dev.spendingtracker.shared.api.Trip
+import dev.spendingtracker.shared.api.Want
+import dev.spendingtracker.shared.api.WantFit
+import dev.spendingtracker.shared.api.WantStatus
+import dev.spendingtracker.shared.api.WantsOverview
 import dev.spendingtracker.shared.api.ApiError
 import dev.spendingtracker.shared.api.Expense
 import dev.spendingtracker.shared.api.Household
@@ -86,6 +90,15 @@ class SpendingToolsTest {
                 json(ApiJson.encodeToString(ApiError("internal", "Broken")), HttpStatusCode.InternalServerError)
             path.endsWith("/bank-feeds") -> json(ApiJson.encodeToString(listOf(feed(FEED))))
             path.endsWith("/forecast") -> json(ApiJson.encodeToString(Forecast(500_000, emptyList(), emptyList(), "2027-03", null, 4_000, 6, emptyList(), emptyList())))
+            path.endsWith("/wants") -> json(ApiJson.encodeToString(
+                WantsOverview(
+                    listOf(
+                        Want("w1", "Radar", "https://shop.cz/r", "", "Shop", 3_000, null, null, "", WantStatus.WANTED, 1, WantFit.LATER, "2027-06"),
+                        Want("w2", "Lamp", "", "", "", 500, null, null, "", WantStatus.BOUGHT, 2, null, null),
+                    ),
+                    1_000, null, 3_000, WantFit.LATER, "2027-06", true, true,
+                ),
+            ))
             path.endsWith("/goals") -> json(ApiJson.encodeToString(
                 GoalsOverview(emptyList(), 500_000, 300_000, 200_000, 5_900, 40_000, listOf(GoalAccount(ACCOUNT, 500_000, 300_000, 200_000))),
             ))
@@ -304,6 +317,16 @@ class SpendingToolsTest {
         assertTrue("\"shortMonth\":\"2027-03\"" in outcome.text, outcome.text)
         tool("get_forecast").call(JsonObject(emptyMap()))
         assertEquals("12", requests.last().url.parameters["months"])
+    }
+
+    @Test
+    fun wantsAreTheWantedOnesUnlessAsked() = runTest {
+        val wanted = tool("list_wants").call(JsonObject(emptyMap()))
+        assertFalse(wanted.isError, wanted.text)
+        assertEquals("2026-11-29", requests.last().url.parameters["today"])
+        assertTrue("Radar" in wanted.text && "\"fitMonth\":\"2027-06\"" in wanted.text && "Lamp" !in wanted.text, wanted.text)
+        assertTrue("Lamp" in tool("list_wants").call(args("status" to "bought")).text)
+        assertTrue(tool("list_wants").call(args("status" to "maybe")).isError)
     }
 
     @Test

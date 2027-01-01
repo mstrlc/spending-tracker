@@ -669,6 +669,14 @@ await expect("income", "Nordwind salary", 59800, { date: nextOn(12), intervalMon
 await expect("income", "Freelance work", 42000, { date: nextOn(20), intervalMonths: 1, ownerUserId: ALICE, notes: "A careful average" });
 await expect("expense", "Car service", 9000, { date: `${Number(TODAY.slice(0, 4)) + 1}-03-15`, intervalMonths: 12 });
 
+// Things they'd like to buy.
+const want = async (name, crowns, extra) => api("POST", `${H}/wants`, { name, priceMinor: crowns === null ? null : minor(crowns), ...extra });
+await want("Robot vacuum", 12990, { shop: "Alza", notes: "With a mop, for the long-haired cat" });
+await want("Trail running shoes", 2899, { shop: "Top4Running", ownerUserId: BOB, categoryId: C.Sports });
+await want("Cargo bike", 89000, { ownerUserId: ALICE, notes: "Instead of a second car" });
+await want("A better desk lamp", null, { ownerUserId: ALICE });
+await want("Coffee grinder", 3490, { shop: "Kofio", status: "bought" });
+
 console.log("\nSimulated account balances now (CZK):");
 for (const [k, v] of Object.entries(bal)) console.log(`  ${k.padEnd(8)} ${Math.round(v).toLocaleString("en")}`);
 console.log(`\nSign in as ${aliceEmail} or ${bobEmail}, password "${PASSWORD}".`);

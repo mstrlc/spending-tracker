@@ -39,6 +39,7 @@ const NOUNS: Record<ActivityEntry["entity"], string> = {
   goal_allocation: "money for",
   goal_line: "budget line",
   planned_item: "planned item",
+  want: "want",
 };
 
 const LABELS: Record<string, string> = {
@@ -73,6 +74,10 @@ const LABELS: Record<string, string> = {
   lastDate: "Until",
   plannedMinor: "Planned",
   agreedMinor: "Agreed",
+  priceMinor: "Price",
+  imageUrl: "Picture",
+  url: "Link",
+  shop: "Shop",
   dueDate: "Due",
   settled: "Settled",
   goalId: "Paid from",
@@ -138,6 +143,7 @@ export function formatValue(field: string, value: string | null, lookups: Lookup
     case "targetMinor":
     case "plannedMinor":
     case "agreedMinor":
+    case "priceMinor":
     case "monthlyMinor":
       return value === null ? "–" : formatMoney(Number(value), lookups.currency);
     case "categoryId":

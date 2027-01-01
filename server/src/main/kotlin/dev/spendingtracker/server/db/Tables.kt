@@ -670,6 +670,26 @@ object PlannedItems : Table("planned_items") {
     override val primaryKey = PrimaryKey(id)
 }
 
+/** V58: things someone would like to buy (see want/Wants.kt). */
+object Wants : Table("wants") {
+    val id = uuid("id")
+    val householdId = uuid("household_id")
+    val name = text("name")
+    val url = text("url")
+    val imageUrl = text("image_url")
+    val shop = text("shop")
+    val priceMinor = long("price_minor").nullable()
+    val categoryId = uuid("category_id").nullable()
+    val ownerUserId = uuid("owner_user_id").nullable()
+    val notes = text("notes")
+    val status = text("status")
+    val version = integer("version").default(1)
+    val createdBy = uuid("created_by").nullable()
+    val createdAt = timestamp("created_at").defaultExpression(CurrentTimestamp)
+    val updatedAt = timestamp("updated_at").defaultExpression(CurrentTimestamp)
+    override val primaryKey = PrimaryKey(id)
+}
+
 /** V52: OAuth clients for the remote MCP endpoint, registered by the clients themselves (RFC 7591). */
 object OAuthClients : Table("oauth_clients") {
     val id = text("id")

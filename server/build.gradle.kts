@@ -40,6 +40,8 @@ dependencies {
     implementation(libs.ktor.serialization.kotlinx.json)
     implementation(libs.ktor.client.core)
     implementation(libs.ktor.client.java)
+    // For product pages: it lets the address a name resolves to be checked as it connects.
+    implementation(libs.ktor.client.okhttp)
     implementation(libs.ktor.client.content.negotiation)
     implementation(libs.ktor.openapi)
     implementation(libs.ktor.swagger.ui)

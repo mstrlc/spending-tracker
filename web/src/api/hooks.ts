@@ -33,6 +33,7 @@ import type {
   TransferInput,
   TripInput,
   ValuationInput,
+  WantInput,
 } from "./types";
 
 export type BankRowStatus = "pending" | "decided";
@@ -68,6 +69,8 @@ export const keys = {
   goals: (id: string) => ["households", id, "assets", "goals"] as const,
   // Under the goals, whose plans are drawn on it.
   forecast: (id: string) => ["households", id, "assets", "goals", "forecast"] as const,
+  // Under the forecast, which says when each fits.
+  wants: (id: string) => ["households", id, "assets", "goals", "forecast", "wants"] as const,
   // Under "assets", so anything that refreshes the holdings refreshes the account values too.
   accountValues: (id: string) => ["households", id, "assets", "accounts"] as const,
   accountBalances: (id: string, accountId: string) => ["households", id, "assets", "accounts", accountId, "balances"] as const,
@@ -768,6 +771,54 @@ export function useDeletePlannedItem(householdId: string) {
         }),
       ),
     onSettled: () => qc.invalidateQueries({ queryKey: keys.forecast(householdId) }),
+  });
+}
+
+// ---- Wants ----
+
+/** What the household would like to buy, and when each fits, as of [today]. */
+export function useWants(householdId: string, today: string) {
+  return useQuery({
+    queryKey: [...keys.wants(householdId), today],
+    queryFn: async () =>
+      unwrap(await api.GET("/api/households/{householdId}/wants", { params: { path: { householdId }, query: { today } } })),
+  });
+}
+
+export function useSaveWant(householdId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, input }: { id?: string; input: WantInput }) =>
+      id === undefined
+        ? unwrap(await api.POST("/api/households/{householdId}/wants", { params: { path: { householdId } }, body: input }))
+        : unwrap(
+            await api.PUT("/api/households/{householdId}/wants/{wantId}", {
+              params: { path: { householdId, wantId: id } },
+              body: input,
+            }),
+          ),
+    onSettled: () => qc.invalidateQueries({ queryKey: keys.wants(householdId) }),
+  });
+}
+
+export function useDeleteWant(householdId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, version }: { id: string; version: number }) =>
+      unwrap(
+        await api.DELETE("/api/households/{householdId}/wants/{wantId}", {
+          params: { path: { householdId, wantId: id }, query: { version } },
+        }),
+      ),
+    onSettled: () => qc.invalidateQueries({ queryKey: keys.wants(householdId) }),
+  });
+}
+
+/** Reads a product's page for a want's details; saves nothing. */
+export function usePreviewWant(householdId: string) {
+  return useMutation({
+    mutationFn: async (url: string) =>
+      unwrap(await api.POST("/api/households/{householdId}/wants/preview", { params: { path: { householdId } }, body: { url } })),
   });
 }
 

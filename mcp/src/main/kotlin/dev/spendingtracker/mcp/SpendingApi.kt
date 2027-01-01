@@ -24,6 +24,7 @@ import dev.spendingtracker.shared.api.Merchant
 import dev.spendingtracker.shared.api.Order
 import dev.spendingtracker.shared.api.OrderMailbox
 import dev.spendingtracker.shared.api.Forecast
+import dev.spendingtracker.shared.api.WantsOverview
 import dev.spendingtracker.shared.api.GoalsOverview
 import dev.spendingtracker.shared.api.RecurringOverview
 import dev.spendingtracker.shared.api.Settlement
@@ -130,6 +131,9 @@ class SpendingApi(private val api: ApiClient) {
 
     suspend fun goals(householdId: String, today: LocalDate): GoalsOverview =
         api.get("/api/households/$householdId/goals") { params("today" to today.toString()) }
+
+    suspend fun wants(householdId: String, today: LocalDate): WantsOverview =
+        api.get("/api/households/$householdId/wants") { params("today" to today.toString()) }
 
     suspend fun forecast(householdId: String, today: LocalDate, months: Int): Forecast =
         api.get("/api/households/$householdId/forecast") { params("today" to today.toString(), "months" to months.toString()) }
