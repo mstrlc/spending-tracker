@@ -5,7 +5,7 @@ import { useDeletePlannedItem, useForecast, useMembers } from "../api/hooks";
 import type { Forecast, PlannedItem } from "../api/types";
 import { Chip, PersonLabel } from "../chips";
 import { useHousehold } from "../households/HouseholdPages";
-import { formatMonth, todayIso } from "../lib/dates";
+import { formatDate, formatMonth, todayIso } from "../lib/dates";
 import { formatAmount } from "../lib/money";
 import { EmptyState, ErrorText, Money, PageHeader, PageIntro, RowMenu, Sheet, SkeletonRows, Summary, Surface } from "../ui";
 import { usePendingDeleteIds, useUndoableDelete } from "../undo";
@@ -39,6 +39,7 @@ export function ForecastPage() {
 
   const forecast = query.data;
   const planned = (forecast?.planned ?? []).filter((p) => !pendingDeletes.has(p.id));
+  const payments = forecast?.goalPayments ?? [];
   const last = forecast?.months.at(-1);
   const amount = (minor: number) => <Money currency={currency}>{formatAmount(minor, currency)}</Money>;
 
@@ -101,7 +102,7 @@ export function ForecastPage() {
         <section className="flex flex-col gap-3">
           <h2 className="font-medium">Planned money</h2>
           <Surface>
-            {planned.length === 0 ? (
+            {planned.length + payments.length === 0 ? (
               <EmptyState title="Nothing planned yet">
                 Add your salaries first, then one-offs like a holiday. Recurring payments are included already.
               </EmptyState>
@@ -154,6 +155,25 @@ export function ForecastPage() {
                       </TableRow>
                     );
                   })}
+                  {payments.map((p) => (
+                    <TableRow key={p.lineId}>
+                      <TableCell className="whitespace-normal">
+                        <div className="flex flex-wrap items-center gap-2 font-medium">
+                          {p.name}
+                          {p.date <= today && <Chip tone="warning">Overdue</Chip>}
+                        </div>
+                        <div className="text-xs text-muted-foreground">
+                          {formatDate(p.date)}, from the budget of{" "}
+                          <Link to={`/h/${household.id}/goals/${p.goalId}`} className="underline underline-offset-4">
+                            {p.goalName}
+                          </Link>
+                        </div>
+                      </TableCell>
+                      {members.length > 1 && <TableCell className="max-md:hidden" />}
+                      <TableCell className="amount text-right">−{formatAmount(p.amountMinor, currency)}</TableCell>
+                      <TableCell />
+                    </TableRow>
+                  ))}
                 </TableBody>
               </Table>
             )}

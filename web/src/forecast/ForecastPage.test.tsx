@@ -50,6 +50,7 @@ const forecast: Forecast = {
   otherSpendingMinor: 2_000_00,
   basedOnMonths: 6,
   planned: [salary],
+  goalPayments: [],
 };
 
 function renderForecast(data: Forecast, extra: Parameters<typeof stubApi>[0] = {}) {

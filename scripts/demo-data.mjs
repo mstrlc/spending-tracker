@@ -652,13 +652,22 @@ await goal("Emergency buffer", { targetMonths: 3, priority: "high", monthlyMinor
 const japan = await goal("Japan", { targetMinor: minor(120000), targetDate: yearsOn(1), monthlyMinor: minor(3000), allocations: [{ accountId: null, amountMinor: minor(25000) }] });
 await goal("New kitchen", { targetMinor: minor(250000), targetDate: yearsOn(5), monthlyMinor: minor(5000), priority: "low" });
 
-// What they expect to come and go, for the forecast; the trip is paid from its goal.
+// What the trip is made of: flights with an agreed price, the rest planned, and a guidebook bought already.
+const line = async (name, planned, extra) => api("POST", `${H}/goals/${japan.id}/lines`, { name, plannedMinor: minor(planned), ...extra });
+await line("Flights", 45000, { agreedMinor: minor(42600), dueDate: yearsOn(1).replace("-06-", "-02-") });
+await line("Places to stay", 40000, { dueDate: yearsOn(1).replace("-06-", "-05-") });
+await line("Food and trains", 30000, { dueDate: yearsOn(1) });
+const books = await line("Books and maps", 1500);
+const guide = await api("POST", `${H}/expenses`, { date: TODAY, amountMinor: minor(890), merchant: "Luxor", categoryId: null, notes: "Japan guidebook" });
+await api("PUT", `${H}/goal-expenses/${guide.id}`, { lineId: books.id });
+
+// What they expect to come and go, for the forecast.
 const expect = async (kind, name, crowns, extra) => api("POST", `${H}/planned-items`, { kind, name, amountMinor: minor(crowns), ...extra });
 // The next [day] of a month still to come.
 const nextOn = (day) => `${Number(TODAY.slice(8)) < day ? TODAY.slice(0, 7) : nextMonth(TODAY.slice(0, 7))}-${day}`;
 await expect("income", "Nordwind salary", 59800, { date: nextOn(12), intervalMonths: 1, ownerUserId: BOB });
 await expect("income", "Freelance work", 42000, { date: nextOn(20), intervalMonths: 1, ownerUserId: ALICE, notes: "A careful average" });
-await expect("expense", "Japan trip", 120000, { date: yearsOn(1), goalId: japan.id });
+await expect("expense", "Car service", 9000, { date: `${Number(TODAY.slice(0, 4)) + 1}-03-15`, intervalMonths: 12 });
 
 console.log("\nSimulated account balances now (CZK):");
 for (const [k, v] of Object.entries(bal)) console.log(`  ${k.padEnd(8)} ${Math.round(v).toLocaleString("en")}`);

@@ -1008,6 +1008,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/households/{householdId}/goals/{goalId}/lines": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Adds a line to the goal's budget. */
+        post: operations["createGoalLine"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/households/{householdId}/goals/{goalId}/lines/{lineId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["updateGoalLine"];
+        post?: never;
+        /** @description Deletes a budget line. The expenses that paid for it stay, as ordinary spending. */
+        delete: operations["deleteGoalLine"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/households/{householdId}/goal-expenses/{expenseId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Says which budget line an expense pays for, moving it off the one it was on; a null line takes it off. */
+        put: operations["setGoalExpense"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/households/{householdId}/forecast": {
         parameters: {
             query?: never;
@@ -3086,6 +3137,15 @@ export interface components {
              * Long
              * Format: int64
              */
+            paidMinor: number;
+            /** ArrayList<GoalAllocation> */
+            claims: components["schemas"]["GoalAllocation"][];
+            /** ArrayList<GoalLine> */
+            lines: components["schemas"]["GoalLine"][];
+            /**
+             * Long
+             * Format: int64
+             */
             remainingMinor: null | number;
             /**
              * Long
@@ -3110,6 +3170,60 @@ export interface components {
         GoalAllocation: {
             /** String */
             accountId: null | string;
+            /**
+             * Long
+             * Format: int64
+             */
+            amountMinor: number;
+        };
+        /** GoalLine */
+        GoalLine: {
+            /** String */
+            id: string;
+            /** String */
+            name: string;
+            /**
+             * Long
+             * Format: int64
+             */
+            plannedMinor: number;
+            /**
+             * Long
+             * Format: int64
+             */
+            agreedMinor: null | number;
+            /** LocalDate */
+            dueDate: null | string;
+            /** Boolean */
+            settled: boolean;
+            /** String */
+            notes: string;
+            /**
+             * Int
+             * Format: int32
+             */
+            version: number;
+            /**
+             * Long
+             * Format: int64
+             */
+            paidMinor: number;
+            /**
+             * Long
+             * Format: int64
+             */
+            expectedMinor: number;
+            /** ArrayList<GoalExpense> */
+            expenses: components["schemas"]["GoalExpense"][];
+        };
+        /** GoalExpense */
+        GoalExpense: {
+            /** String */
+            expenseId: string;
+            /** LocalDate */
+            date: string;
+            /** String */
+            merchant: string;
             /**
              * Long
              * Format: int64
@@ -3207,6 +3321,37 @@ export interface components {
              * Format: int32
              */
             version?: null | number;
+        };
+        /** GoalLineInput */
+        GoalLineInput: {
+            /** String */
+            name: string;
+            /**
+             * Long
+             * Format: int64
+             */
+            plannedMinor: number;
+            /**
+             * Long
+             * Format: int64
+             */
+            agreedMinor?: null | number;
+            /** LocalDate */
+            dueDate?: null | string;
+            /** Boolean */
+            settled?: boolean;
+            /** String */
+            notes?: string;
+            /**
+             * Int
+             * Format: int32
+             */
+            version?: null | number;
+        };
+        /** GoalExpenseInput */
+        GoalExpenseInput: {
+            /** String */
+            lineId: null | string;
         };
         /** ForecastMonth */
         ForecastMonth: {
@@ -3322,6 +3467,24 @@ export interface components {
          * @enum {string}
          */
         PlannedKind: "income" | "expense";
+        /** ForecastGoalPayment */
+        ForecastGoalPayment: {
+            /** String */
+            goalId: string;
+            /** String */
+            goalName: string;
+            /** String */
+            lineId: string;
+            /** String */
+            name: string;
+            /** LocalDate */
+            date: string;
+            /**
+             * Long
+             * Format: int64
+             */
+            amountMinor: number;
+        };
         /** Forecast */
         Forecast: {
             /**
@@ -3349,6 +3512,8 @@ export interface components {
             basedOnMonths: number;
             /** ArrayList<PlannedItem> */
             planned: components["schemas"]["PlannedItem"][];
+            /** ArrayList<ForecastGoalPayment> */
+            goalPayments: components["schemas"]["ForecastGoalPayment"][];
         };
         /** PlannedItemInput */
         PlannedItemInput: {
@@ -4793,7 +4958,7 @@ export interface components {
          * ActivityEntity
          * @enum {string}
          */
-        ActivityEntity: "household" | "member" | "invite" | "account" | "account_balance" | "category" | "expense" | "expense_line" | "income" | "asset" | "asset_contribution" | "asset_valuation" | "asset_fee" | "trip" | "merchant" | "split_rule" | "split_share" | "settlement" | "transfer" | "bank_row" | "import" | "recurring_payment" | "goal" | "goal_allocation" | "planned_item";
+        ActivityEntity: "household" | "member" | "invite" | "account" | "account_balance" | "category" | "expense" | "expense_line" | "income" | "asset" | "asset_contribution" | "asset_valuation" | "asset_fee" | "trip" | "merchant" | "split_rule" | "split_share" | "settlement" | "transfer" | "bank_row" | "import" | "recurring_payment" | "goal" | "goal_allocation" | "goal_line" | "planned_item";
         /** ActivityEntry */
         ActivityEntry: {
             /**
@@ -8238,6 +8403,178 @@ export interface operations {
                 };
             };
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    createGoalLine: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: string;
+                goalId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["GoalLineInput"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GoalLine"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    updateGoalLine: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: string;
+                goalId: string;
+                lineId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["GoalLineInput"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GoalLine"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    deleteGoalLine: {
+        parameters: {
+            query: {
+                version: number;
+            };
+            header?: never;
+            path: {
+                householdId: string;
+                goalId: string;
+                lineId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    setGoalExpense: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: string;
+                expenseId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["GoalExpenseInput"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

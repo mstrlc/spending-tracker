@@ -28,6 +28,7 @@ const FILTERS: { value: ActivityEntity | ""; label: string }[] = [
   { value: "recurring_payment", label: "Recurring" },
   { value: "goal", label: "Goals" },
   { value: "goal_allocation", label: "Money for goals" },
+  { value: "goal_line", label: "Goal budgets" },
   { value: "planned_item", label: "Planned items" },
   { value: "merchant", label: "Merchants" },
   { value: "account", label: "Accounts" },

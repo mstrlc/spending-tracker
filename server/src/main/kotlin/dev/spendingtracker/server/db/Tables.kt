@@ -625,6 +625,32 @@ object GoalAllocations : Table("goal_allocations") {
     override val primaryKey = PrimaryKey(id)
 }
 
+/** V57: what a goal's budget is made of. */
+object GoalLines : Table("goal_lines") {
+    val id = uuid("id")
+    val householdId = uuid("household_id")
+    val goalId = uuid("goal_id")
+    val name = text("name")
+    val plannedMinor = long("planned_minor")
+    val agreedMinor = long("agreed_minor").nullable()
+    val dueDate = date("due_date").nullable()
+    val settled = bool("settled")
+    val notes = text("notes")
+    val version = integer("version").default(1)
+    val createdAt = timestamp("created_at").defaultExpression(CurrentTimestamp)
+    val updatedAt = timestamp("updated_at").defaultExpression(CurrentTimestamp)
+    override val primaryKey = PrimaryKey(id)
+}
+
+/** V57: the expenses that paid for a budget line, one line at most each. */
+object GoalLineExpenses : Table("goal_line_expenses") {
+    val id = uuid("id")
+    val householdId = uuid("household_id")
+    val lineId = uuid("line_id")
+    val expenseId = uuid("expense_id")
+    override val primaryKey = PrimaryKey(id)
+}
+
 /** V56: money expected to come or go, for the forecast (see forecast/Forecast.kt). */
 object PlannedItems : Table("planned_items") {
     val id = uuid("id")

@@ -168,6 +168,7 @@ private fun loadFlows(householdId: Uuid, from: YearMonth, to: YearMonth): Pair<F
             investment = top?.get(Categories.kind) == "investment",
             ownerUserId = part.ownerUserId,
             merchantId = part.merchantId,
+            expenseId = part.expenseId,
         )
     }
     val earnings = Income.selectAll()

@@ -143,6 +143,9 @@ export function PlannedItemForm({ item, onDone }: { item?: PlannedItem; onDone: 
             </NativeSelect>
           </Field>
         )}
+        {kind === "expense" && goals.some((g) => g.id === goalId && g.lines.some((l) => l.dueDate !== null)) && (
+          <p className="-mt-2 text-xs text-muted-foreground">This goal's budget lines with a due date are counted already.</p>
+        )}
         <Field label="Whose" name="ownerUserId" error={save.error}>
           <NativeSelect className="w-full" value={ownerUserId} onChange={(e) => setOwnerUserId(e.target.value)}>
             <NativeSelectOption value="">Joint</NativeSelectOption>

@@ -85,7 +85,7 @@ class SpendingToolsTest {
             path.endsWith("/bank-feeds") && feedsFail ->
                 json(ApiJson.encodeToString(ApiError("internal", "Broken")), HttpStatusCode.InternalServerError)
             path.endsWith("/bank-feeds") -> json(ApiJson.encodeToString(listOf(feed(FEED))))
-            path.endsWith("/forecast") -> json(ApiJson.encodeToString(Forecast(500_000, emptyList(), emptyList(), "2027-03", null, 4_000, 6, emptyList())))
+            path.endsWith("/forecast") -> json(ApiJson.encodeToString(Forecast(500_000, emptyList(), emptyList(), "2027-03", null, 4_000, 6, emptyList(), emptyList())))
             path.endsWith("/goals") -> json(ApiJson.encodeToString(
                 GoalsOverview(emptyList(), 500_000, 300_000, 200_000, 5_900, 40_000, listOf(GoalAccount(ACCOUNT, 500_000, 300_000, 200_000))),
             ))

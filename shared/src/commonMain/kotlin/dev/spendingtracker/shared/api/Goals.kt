@@ -40,9 +40,53 @@ enum class GoalHealth {
 @Serializable
 data class GoalAllocation(val accountId: String?, val amountMinor: Long)
 
+/** An expense that paid for a [GoalLine]; [amountMinor] has its refunds taken off. */
+@Serializable
+data class GoalExpense(val expenseId: String, val date: LocalDate, val merchant: String, val amountMinor: Long)
+
+/** A part of a goal's budget, like a wedding's photographer. */
+@Serializable
+data class GoalLine(
+    val id: String,
+    val name: String,
+    /** The most it may cost. */
+    val plannedMinor: Long,
+    /** The price agreed, once there is one. */
+    val agreedMinor: Long?,
+    /** When what's left of it has to be paid. */
+    val dueDate: LocalDate?,
+    /** Nothing more will be paid. */
+    val settled: Boolean,
+    val notes: String,
+    val version: Int,
+    /** What its [expenses] add up to. */
+    val paidMinor: Long,
+    /** What it will cost in all: the agreed price, or the planned one without it, or what was paid if that's more or it's settled. */
+    val expectedMinor: Long,
+    /** Newest first. */
+    val expenses: List<GoalExpense>,
+)
+
+/** Body for creating and updating a budget line; [version] is required when updating. */
+@Serializable
+data class GoalLineInput(
+    val name: String,
+    val plannedMinor: Long,
+    val agreedMinor: Long? = null,
+    val dueDate: LocalDate? = null,
+    val settled: Boolean = false,
+    val notes: String = "",
+    val version: Int? = null,
+)
+
+/** The budget line an expense pays for; null takes it off the one it's on. */
+@Serializable
+data class GoalExpenseInput(val lineId: String?)
+
 /**
  * Something the household saves for. Its money stays in the accounts: [allocations] say which parts of their balances
- * are meant for it, and [savedMinor] is their sum. Amounts are minor units of the household currency.
+ * were put aside for it. What its budget [lines] paid is drawn from them, and [claims] are what's left. Amounts are
+ * minor units of the household currency.
  */
 @Serializable
 data class Goal(
@@ -62,7 +106,14 @@ data class Goal(
     val notes: String,
     val version: Int,
     val allocations: List<GoalAllocation>,
+    /** What was put towards it: the [allocations]' sum, or [paidMinor] when more than that was paid. */
     val savedMinor: Long,
+    /** What was paid for it already. */
+    val paidMinor: Long,
+    /** The parts of balances it still claims: [allocations] less what was paid. Empty for a done goal. */
+    val claims: List<GoalAllocation>,
+    /** Its budget, in the order the lines were added; may be empty. */
+    val lines: List<GoalLine>,
     /** What is still missing, 0 once reached; null without a target. */
     val remainingMinor: Long?,
     /** What it takes each month to get there by the target date; null without a date ahead or anything missing. */

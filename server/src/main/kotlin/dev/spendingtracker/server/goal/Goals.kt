@@ -1,6 +1,7 @@
 package dev.spendingtracker.server.goal
 
 import dev.spendingtracker.server.overview.shift
+import dev.spendingtracker.shared.api.GoalAllocation
 import dev.spendingtracker.shared.api.GoalHealth
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
@@ -43,6 +44,37 @@ fun goalProgress(targetMinor: Long?, savedMinor: Long, monthlyMinor: Long, targe
         else -> GoalHealth.BEHIND
     }
     return GoalProgress(remaining, needed, expected, health)
+}
+
+/**
+ * What a budget line will cost in all: the agreed price, or the planned one while there is none; what was [paidMinor]
+ * when that is already more, or when nothing else will be paid.
+ */
+fun expectedCost(plannedMinor: Long, agreedMinor: Long?, paidMinor: Long, settled: Boolean): Long =
+    if (settled) paidMinor else maxOf(agreedMinor ?: plannedMinor, paidMinor)
+
+/** Money that left [accountId] (null when the expense doesn't say) for a goal. */
+data class GoalPayment(val accountId: String?, val amountMinor: Long)
+
+/**
+ * What [allocations] still claim once [payments] are made from them. A payment takes from its own account's part first,
+ * as that balance went down, then from money at hand in general, then from the other parts, the largest first. Paid
+ * beyond all of them, it came from money that was never assigned.
+ */
+fun drawDown(allocations: List<GoalAllocation>, payments: List<GoalPayment>): List<GoalAllocation> {
+    val left = allocations.associateTo(LinkedHashMap()) { it.accountId to it.amountMinor }
+    fun take(accountId: String?, amount: Long): Long {
+        val taken = minOf(left[accountId] ?: 0L, amount)
+        if (taken > 0) left[accountId] = left.getValue(accountId) - taken
+        return amount - taken
+    }
+    val byAccount = payments.groupBy { it.accountId }.mapValues { (_, list) -> list.sumOf { it.amountMinor } }
+    // A refund beyond what its account paid makes up for the others.
+    var rest = byAccount.entries.sumOf { (account, amount) -> if (account != null && amount > 0) take(account, amount) else amount }
+    for (account in listOf(null) + allocations.sortedByDescending { it.amountMinor }.map { it.accountId }) {
+        if (rest > 0) rest = take(account, rest)
+    }
+    return allocations.map { it.copy(amountMinor = left.getValue(it.accountId)) }.filter { it.amountMinor > 0 }
 }
 
 private fun monthsUntil(from: LocalDate, to: LocalDate): Int = (to.year - from.year) * 12 + to.month.number - from.month.number

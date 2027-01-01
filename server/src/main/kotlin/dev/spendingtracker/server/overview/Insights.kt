@@ -32,6 +32,7 @@ data class Spend(
     /** Whose it is; null for joint. */
     val ownerUserId: Uuid? = null,
     val merchantId: Uuid? = null,
+    val expenseId: Uuid? = null,
 )
 
 /** An income line counted in its month: [amountMinor] is negative for a [deduction], so the month sums to net income. */
