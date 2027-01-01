@@ -10,6 +10,7 @@ import dev.spendingtracker.shared.api.AccountValueSource
 import dev.spendingtracker.shared.api.BankFeed
 import dev.spendingtracker.shared.api.BankInstitution
 import dev.spendingtracker.shared.api.FeedBalance
+import dev.spendingtracker.shared.api.Forecast
 import dev.spendingtracker.shared.api.GoalAccount
 import dev.spendingtracker.shared.api.GoalsOverview
 import dev.spendingtracker.shared.api.FeedSyncResult
@@ -84,6 +85,7 @@ class SpendingToolsTest {
             path.endsWith("/bank-feeds") && feedsFail ->
                 json(ApiJson.encodeToString(ApiError("internal", "Broken")), HttpStatusCode.InternalServerError)
             path.endsWith("/bank-feeds") -> json(ApiJson.encodeToString(listOf(feed(FEED))))
+            path.endsWith("/forecast") -> json(ApiJson.encodeToString(Forecast(500_000, emptyList(), emptyList(), "2027-03", null, 4_000, 6, emptyList())))
             path.endsWith("/goals") -> json(ApiJson.encodeToString(
                 GoalsOverview(emptyList(), 500_000, 300_000, 200_000, 5_900, 40_000, listOf(GoalAccount(ACCOUNT, 500_000, 300_000, 200_000))),
             ))
@@ -292,6 +294,16 @@ class SpendingToolsTest {
         assertFalse(outcome.isError, outcome.text)
         assertEquals("2026-11-29", requests.last().url.parameters["today"])
         assertTrue("\"unassignedMinor\":200000" in outcome.text, outcome.text)
+    }
+
+    @Test
+    fun theForecastIsFromTodayAndKeepsToFiveYears() = runTest {
+        val outcome = tool("get_forecast").call(args("months" to 500))
+        assertFalse(outcome.isError, outcome.text)
+        assertEquals("2026-11-29" to "60", requests.last().url.parameters.let { it["today"] to it["months"] })
+        assertTrue("\"shortMonth\":\"2027-03\"" in outcome.text, outcome.text)
+        tool("get_forecast").call(JsonObject(emptyMap()))
+        assertEquals("12", requests.last().url.parameters["months"])
     }
 
     @Test

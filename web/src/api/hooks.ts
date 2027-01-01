@@ -1,4 +1,4 @@
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./client";
 import { ApiFailure, unwrap } from "./errors";
 import { todayIso } from "../lib/dates";
@@ -22,6 +22,7 @@ import type {
   InboxRuleInput,
   OAuthAuthorizeRequest,
   GoalInput,
+  PlannedItemInput,
   RecurringPaymentInput,
   AssetInput,
   MerchantInput,
@@ -64,6 +65,8 @@ export const keys = {
   assetSummary: (id: string) => ["households", id, "assets", "summary"] as const,
   // Under "assets" too: whatever moves a balance changes how much isn't assigned to a goal.
   goals: (id: string) => ["households", id, "assets", "goals"] as const,
+  // Under the goals, whose plans are drawn on it.
+  forecast: (id: string) => ["households", id, "assets", "goals", "forecast"] as const,
   // Under "assets", so anything that refreshes the holdings refreshes the account values too.
   accountValues: (id: string) => ["households", id, "assets", "accounts"] as const,
   accountBalances: (id: string, accountId: string) => ["households", id, "assets", "accounts", accountId, "balances"] as const,
@@ -673,6 +676,48 @@ export function useDeleteGoal(householdId: string) {
         }),
       ),
     onSettled: () => qc.invalidateQueries({ queryKey: keys.goals(householdId) }),
+  });
+}
+
+// ---- Forecast ----
+
+/** Money at hand by month's end for the running month and [months] more, as of [today]. */
+export function useForecast(householdId: string, today: string, months: number) {
+  return useQuery({
+    queryKey: [...keys.forecast(householdId), today, months],
+    queryFn: async () =>
+      unwrap(await api.GET("/api/households/{householdId}/forecast", { params: { path: { householdId }, query: { today, months } } })),
+    // The chart stays while a longer range loads.
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useSavePlannedItem(householdId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, input }: { id?: string; input: PlannedItemInput }) =>
+      id === undefined
+        ? unwrap(await api.POST("/api/households/{householdId}/planned-items", { params: { path: { householdId } }, body: input }))
+        : unwrap(
+            await api.PUT("/api/households/{householdId}/planned-items/{itemId}", {
+              params: { path: { householdId, itemId: id } },
+              body: input,
+            }),
+          ),
+    onSettled: () => qc.invalidateQueries({ queryKey: keys.forecast(householdId) }),
+  });
+}
+
+export function useDeletePlannedItem(householdId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, version }: { id: string; version: number }) =>
+      unwrap(
+        await api.DELETE("/api/households/{householdId}/planned-items/{itemId}", {
+          params: { path: { householdId, itemId: id }, query: { version } },
+        }),
+      ),
+    onSettled: () => qc.invalidateQueries({ queryKey: keys.forecast(householdId) }),
   });
 }
 

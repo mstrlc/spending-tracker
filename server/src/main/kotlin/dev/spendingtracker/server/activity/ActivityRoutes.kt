@@ -218,7 +218,8 @@ private fun ResultRow.toEntry(
         ActivityEntity.RECURRING_PAYMENT -> current.text("merchant_id")?.let(Uuid::parse)?.let(merchants::get)
         ActivityEntity.GOAL_ALLOCATION -> current.text("goal_id")?.let(goals::get)
         ActivityEntity.HOUSEHOLD, ActivityEntity.ACCOUNT, ActivityEntity.CATEGORY, ActivityEntity.ASSET,
-        ActivityEntity.TRIP, ActivityEntity.MERCHANT, ActivityEntity.GOAL -> current.text("name")
+        ActivityEntity.TRIP, ActivityEntity.MERCHANT, ActivityEntity.GOAL,
+        ActivityEntity.PLANNED_ITEM -> current.text("name")
     }
     val actor = this[AuditLog.actorUserId]
     return ActivityEntry(

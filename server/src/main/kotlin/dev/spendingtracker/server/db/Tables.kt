@@ -625,6 +625,25 @@ object GoalAllocations : Table("goal_allocations") {
     override val primaryKey = PrimaryKey(id)
 }
 
+/** V56: money expected to come or go, for the forecast (see forecast/Forecast.kt). */
+object PlannedItems : Table("planned_items") {
+    val id = uuid("id")
+    val householdId = uuid("household_id")
+    val kind = text("kind")
+    val name = text("name")
+    val amountMinor = long("amount_minor")
+    val date = date("date")
+    val intervalMonths = integer("interval_months").nullable()
+    val lastDate = date("last_date").nullable()
+    val ownerUserId = uuid("owner_user_id").nullable()
+    val goalId = uuid("goal_id").nullable()
+    val notes = text("notes")
+    val version = integer("version").default(1)
+    val createdBy = uuid("created_by").nullable()
+    val updatedAt = timestamp("updated_at").defaultExpression(CurrentTimestamp)
+    override val primaryKey = PrimaryKey(id)
+}
+
 /** V52: OAuth clients for the remote MCP endpoint, registered by the clients themselves (RFC 7591). */
 object OAuthClients : Table("oauth_clients") {
     val id = text("id")

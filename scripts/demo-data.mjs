@@ -649,8 +649,16 @@ await recurring("Adobe", 1490, `${months.find((m) => monthNum(m) === 3) ?? START
 const goal = async (name, extra) => api("POST", `${H}/goals?today=${TODAY}`, { name, ...extra });
 const yearsOn = (n) => `${Number(TODAY.slice(0, 4)) + n}-06-01`;
 await goal("Emergency buffer", { targetMonths: 3, priority: "high", monthlyMinor: minor(5000), allocations: [{ accountId: null, amountMinor: minor(60000) }] });
-await goal("Japan", { targetMinor: minor(120000), targetDate: yearsOn(1), monthlyMinor: minor(3000), allocations: [{ accountId: null, amountMinor: minor(25000) }] });
+const japan = await goal("Japan", { targetMinor: minor(120000), targetDate: yearsOn(1), monthlyMinor: minor(3000), allocations: [{ accountId: null, amountMinor: minor(25000) }] });
 await goal("New kitchen", { targetMinor: minor(250000), targetDate: yearsOn(5), monthlyMinor: minor(5000), priority: "low" });
+
+// What they expect to come and go, for the forecast; the trip is paid from its goal.
+const expect = async (kind, name, crowns, extra) => api("POST", `${H}/planned-items`, { kind, name, amountMinor: minor(crowns), ...extra });
+// The next [day] of a month still to come.
+const nextOn = (day) => `${Number(TODAY.slice(8)) < day ? TODAY.slice(0, 7) : nextMonth(TODAY.slice(0, 7))}-${day}`;
+await expect("income", "Nordwind salary", 59800, { date: nextOn(12), intervalMonths: 1, ownerUserId: BOB });
+await expect("income", "Freelance work", 42000, { date: nextOn(20), intervalMonths: 1, ownerUserId: ALICE, notes: "A careful average" });
+await expect("expense", "Japan trip", 120000, { date: yearsOn(1), goalId: japan.id });
 
 console.log("\nSimulated account balances now (CZK):");
 for (const [k, v] of Object.entries(bal)) console.log(`  ${k.padEnd(8)} ${Math.round(v).toLocaleString("en")}`);
