@@ -6,6 +6,7 @@ import dev.spendingtracker.server.db.Accounts
 import dev.spendingtracker.server.db.AuditLog
 import dev.spendingtracker.server.db.Assets
 import dev.spendingtracker.server.db.Expenses
+import dev.spendingtracker.server.db.Goals
 import dev.spendingtracker.server.db.Users
 import dev.spendingtracker.server.db.dbQuery
 import dev.spendingtracker.server.household.household
@@ -43,7 +44,7 @@ private const val MAX_LIMIT = 200
 // Bookkeeping columns: they change with every write or never, and say nothing a person would look for.
 private val HIDDEN_FIELDS = setOf(
     "id", "household_id", "user_id", "version", "created_at", "updated_at", "joined_at",
-    "created_by", "external_ref", "invited_by", "accepted_by", "asset_id", "rule_id", "expense_id",
+    "created_by", "external_ref", "invited_by", "accepted_by", "asset_id", "rule_id", "expense_id", "goal_id",
     "import_id", "transfer_id",
 )
 
@@ -92,9 +93,10 @@ fun Route.activityRoutes() = route("/activity") {
             val holdings = assetNames(shown)
             val accounts = accountNames(shown)
             val merchants = merchantNames(householdId)
+            val goals = goalNames(shown)
             val expenseMerchants = expenseMerchants(shown)
             ActivityPage(
-                entries = shown.map { it.toEntry(names, holdings, accounts, merchants, expenseMerchants) },
+                entries = shown.map { it.toEntry(names, holdings, accounts, merchants, expenseMerchants, goals) },
                 nextBefore = if (rows.size > limit) shown.last()[AuditLog.id] else null,
             )
         }
@@ -131,6 +133,16 @@ private fun assetNames(rows: List<ResultRow>): Map<String, String> {
     return Assets.selectAll().where { Assets.id inList ids }.associate { it[Assets.id].toString() to it[Assets.name] }
 }
 
+/** Current names of the goals that allocation entries belong to; deleted ones are missing. */
+private fun goalNames(rows: List<ResultRow>): Map<String, String> {
+    val ids = rows.filter { it[AuditLog.entity] == "goal_allocation" }
+        .mapNotNull { row -> (row[AuditLog.after] ?: row[AuditLog.before])?.let(::parseRow)?.text("goal_id") }
+        .distinct()
+        .map(Uuid::parse)
+    if (ids.isEmpty()) return emptyMap()
+    return Goals.select(Goals.id, Goals.name).where { Goals.id inList ids }.associate { it[Goals.id].toString() to it[Goals.name] }
+}
+
 /** The current merchant of each expense the entries are about, for entries whose own merchant was merged away. */
 private fun expenseMerchants(rows: List<ResultRow>): Map<Uuid, Uuid> {
     val ids = rows.mapNotNull { row ->
@@ -165,6 +177,7 @@ private fun ResultRow.toEntry(
     accounts: Map<Uuid, String>,
     merchants: Map<Uuid, String>,
     expenseMerchants: Map<Uuid, Uuid>,
+    goals: Map<String, String>,
 ): ActivityEntry {
     val entity = ActivityEntity.entries.first { it.dbValue() == this[AuditLog.entity] }
     val before = this[AuditLog.before]?.let(::parseRow)
@@ -203,8 +216,9 @@ private fun ResultRow.toEntry(
         ActivityEntity.ACCOUNT_BALANCE -> current.text("account_id")?.let(Uuid::parse)?.let(accounts::get)
         ActivityEntity.IMPORT -> "household data"
         ActivityEntity.RECURRING_PAYMENT -> current.text("merchant_id")?.let(Uuid::parse)?.let(merchants::get)
+        ActivityEntity.GOAL_ALLOCATION -> current.text("goal_id")?.let(goals::get)
         ActivityEntity.HOUSEHOLD, ActivityEntity.ACCOUNT, ActivityEntity.CATEGORY, ActivityEntity.ASSET,
-        ActivityEntity.TRIP, ActivityEntity.MERCHANT -> current.text("name")
+        ActivityEntity.TRIP, ActivityEntity.MERCHANT, ActivityEntity.GOAL -> current.text("name")
     }
     val actor = this[AuditLog.actorUserId]
     return ActivityEntry(

@@ -12,6 +12,7 @@ import dev.spendingtracker.server.db.BankRows
 import dev.spendingtracker.server.db.Categories
 import dev.spendingtracker.server.db.ExpenseLines
 import dev.spendingtracker.server.db.Expenses
+import dev.spendingtracker.server.db.GoalAllocations
 import dev.spendingtracker.server.db.HouseholdInvites
 import dev.spendingtracker.server.db.HouseholdMembers
 import dev.spendingtracker.server.db.Imports
@@ -327,6 +328,7 @@ internal fun undoImport(householdId: Uuid, importId: Uuid, userId: Uuid, dryRun:
                 anyExists(AssetContributions.select(AssetContributions.id).where { (AssetContributions.householdId eq householdId) and (AssetContributions.accountId eq id) }) -> "Used by asset contributions"
                 anyExists(BankFeeds.select(BankFeeds.id).where { (BankFeeds.householdId eq householdId) and (BankFeeds.accountId eq id) }) -> "Has a bank feed"
                 anyExists(Assets.select(Assets.id).where { (Assets.householdId eq householdId) and (Assets.accountId eq id) }) -> "Tracked by an asset"
+                anyExists(GoalAllocations.select(GoalAllocations.id).where { (GoalAllocations.householdId eq householdId) and (GoalAllocations.accountId eq id) }) -> "Holds money for a goal"
                 anyExists(Transfers.select(Transfers.id).where { (Transfers.householdId eq householdId) and ((Transfers.fromAccountId eq id) or (Transfers.toAccountId eq id)) }) -> "Used by transfers"
                 anyExists(InboxRules.select(InboxRules.id).where { (InboxRules.householdId eq householdId) and ((InboxRules.accountId eq id) or (InboxRules.otherAccountId eq id)) }) -> "Used by an inbox rule"
                 else -> null

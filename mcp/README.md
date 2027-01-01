@@ -32,6 +32,7 @@ All but `sync_bank_feed` are annotated `readOnlyHint` and only send GET requests
 | `list_merchants` | Merchants with what they add up to and when last used; searchable by name |
 | `get_spending_report` | Spending over any period by category, merchant, account or whose: total, months, breakdowns, a year earlier (largest merchants and newest expenses with their notes only, by default) |
 | `get_recurring` | Subscriptions and regular bills with their health (ok, due, missed, changed), suggestions, monthly cost |
+| `get_goals` | Savings goals: target, date, money assigned and from where, whether the monthly plan is enough, and the money at hand no goal claims |
 | `get_debts` | Who owes whom, and what moved it in a period |
 | `list_settlements` | Members paying each other back |
 | `list_split_rules` | How shared expenses are split, by default and per category |

@@ -38,7 +38,7 @@ Local demo account (created by hand during development, lives only in your local
 `demo@example.test` / `demo-password-123`. Or sign up with any email at http://localhost:5173/signup.
 
 For a household full of data, `scripts/dev.sh demo` fills the running API with a made-up couple: a year of expenses,
-income, transfers, trips, assets, debts and recurring payments, plus two weeks of bank rows waiting in the Inbox.
+income, transfers, trips, assets, debts, recurring payments and goals, plus two weeks of bank rows waiting in the Inbox.
 Sign in as `demo.alice@example.com` or `demo.bob@example.com` with `demo-password`. The same `--seed` and `--today`
 always give the same household; `--email-prefix` makes another. Signup must be on (it is locally). The screenshots
 in `docs/screenshots` come from it.
@@ -68,7 +68,7 @@ Capabilities. On a deployed server, `APP_URL` must be the address you use, as th
 `mcp/` is an [MCP](https://modelcontextprotocol.io) server, so an assistant can answer questions like "what
 did we spend on groceries this year?" or "which subscriptions changed price?". It runs on your machine over stdio and
 reads the API with your bearer token, like the mobile apps: the server gains no endpoint, and only GET requests are
-made, except to sync a bank feed on request. Its 25 tools cover the overview, expenses, income, the spending report, recurring payments, debts, balances,
+made, except to sync a bank feed on request. Its 26 tools cover the overview, expenses, income, the spending report, recurring payments, savings goals, debts, balances,
 assets, trips, the Inbox, orders and the order mailbox, bank status and the activity log.
 
 ```bash

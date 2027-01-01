@@ -14,6 +14,7 @@ import { IncomePage } from "./income/IncomePage";
 import { TransfersPage } from "./transfers/TransfersPage";
 import { AssetsPage } from "./assets/AssetsPage";
 import { TripsPage } from "./trips/TripsPage";
+import { GoalsPage } from "./goals/GoalsPage";
 import { RecurringPage } from "./recurring/RecurringPage";
 import { ReportsPage } from "./reports/ReportsPage";
 import { BalancesPage } from "./debts/BalancesPage";
@@ -48,6 +49,7 @@ const PAGE_TITLES: Record<string, string> = {
   merchants: "Merchants",
   balances: "Balances",
   trips: "Trips",
+  goals: "Goals",
   recurring: "Recurring",
   accounts: "Accounts",
   categories: "Categories",
@@ -102,6 +104,7 @@ createRoot(document.getElementById("root")!).render(
               <Route path="merchants" element={<MerchantsPage />} />
               <Route path="balances" element={<BalancesPage />} />
               <Route path="trips" element={<TripsPage />} />
+              <Route path="goals" element={<GoalsPage />} />
               <Route path="recurring" element={<RecurringPage />} />
               <Route path="reports" element={<ReportsPage />} />
               <Route path="accounts" element={<AccountsPage />} />

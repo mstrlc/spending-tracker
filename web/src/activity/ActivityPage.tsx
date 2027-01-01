@@ -26,6 +26,8 @@ const FILTERS: { value: ActivityEntity | ""; label: string }[] = [
   { value: "split_share", label: "Split shares" },
   { value: "trip", label: "Trips" },
   { value: "recurring_payment", label: "Recurring" },
+  { value: "goal", label: "Goals" },
+  { value: "goal_allocation", label: "Money for goals" },
   { value: "merchant", label: "Merchants" },
   { value: "account", label: "Accounts" },
   { value: "category", label: "Categories" },

@@ -645,6 +645,13 @@ await recurring("O2", 699, `${START_MONTH}-20`, { categoryId: C["Internet & phon
 await recurring("Form Factory", 1190, `${START_MONTH}-01`, { categoryId: C.Sports, accountId: A.bob, paidByUserId: BOB });
 await recurring("Adobe", 1490, `${months.find((m) => monthNum(m) === 3) ?? START_MONTH}-04`, { intervalMonths: 12, categoryId: C.Subscriptions, accountId: A.alice, paidByUserId: ALICE });
 
+// What their savings are for: a buffer, a trip with a date and a plan that's a little short, and a far-off one.
+const goal = async (name, extra) => api("POST", `${H}/goals?today=${TODAY}`, { name, ...extra });
+const yearsOn = (n) => `${Number(TODAY.slice(0, 4)) + n}-06-01`;
+await goal("Emergency buffer", { targetMonths: 3, priority: "high", monthlyMinor: minor(5000), allocations: [{ accountId: null, amountMinor: minor(60000) }] });
+await goal("Japan", { targetMinor: minor(120000), targetDate: yearsOn(1), monthlyMinor: minor(3000), allocations: [{ accountId: null, amountMinor: minor(25000) }] });
+await goal("New kitchen", { targetMinor: minor(250000), targetDate: yearsOn(5), monthlyMinor: minor(5000), priority: "low" });
+
 console.log("\nSimulated account balances now (CZK):");
 for (const [k, v] of Object.entries(bal)) console.log(`  ${k.padEnd(8)} ${Math.round(v).toLocaleString("en")}`);
 console.log(`\nSign in as ${aliceEmail} or ${bobEmail}, password "${PASSWORD}".`);

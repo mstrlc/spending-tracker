@@ -596,6 +596,35 @@ object RecurringPayments : Table("recurring_payments") {
     override val primaryKey = PrimaryKey(id)
 }
 
+/** V55: what the household saves for (see goal/Goals.kt). */
+object Goals : Table("goals") {
+    val id = uuid("id")
+    val householdId = uuid("household_id")
+    val name = text("name")
+    val status = text("status")
+    val priority = text("priority")
+    val targetMinor = long("target_minor").nullable()
+    val targetMonths = integer("target_months").nullable()
+    val targetDate = date("target_date").nullable()
+    val monthlyMinor = long("monthly_minor")
+    val ownerUserId = uuid("owner_user_id").nullable()
+    val notes = text("notes")
+    val version = integer("version").default(1)
+    val createdBy = uuid("created_by").nullable()
+    val updatedAt = timestamp("updated_at").defaultExpression(CurrentTimestamp)
+    override val primaryKey = PrimaryKey(id)
+}
+
+/** V55: the parts of account balances meant for a goal. */
+object GoalAllocations : Table("goal_allocations") {
+    val id = uuid("id")
+    val householdId = uuid("household_id")
+    val goalId = uuid("goal_id")
+    val accountId = uuid("account_id").nullable()
+    val amountMinor = long("amount_minor")
+    override val primaryKey = PrimaryKey(id)
+}
+
 /** V52: OAuth clients for the remote MCP endpoint, registered by the clients themselves (RFC 7591). */
 object OAuthClients : Table("oauth_clients") {
     val id = text("id")

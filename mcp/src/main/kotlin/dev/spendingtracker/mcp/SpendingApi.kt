@@ -23,6 +23,7 @@ import dev.spendingtracker.shared.api.Fee
 import dev.spendingtracker.shared.api.Merchant
 import dev.spendingtracker.shared.api.Order
 import dev.spendingtracker.shared.api.OrderMailbox
+import dev.spendingtracker.shared.api.GoalsOverview
 import dev.spendingtracker.shared.api.RecurringOverview
 import dev.spendingtracker.shared.api.Settlement
 import dev.spendingtracker.shared.api.SpendingReport
@@ -125,6 +126,9 @@ class SpendingApi(private val api: ApiClient) {
                 "categoryId" to categoryId, "merchantId" to merchantId, "accountId" to accountId, "whose" to whose)
             url { excludeCategoryIds.forEach { parameters.append("excludeCategoryId", it) } }
         }
+
+    suspend fun goals(householdId: String, today: LocalDate): GoalsOverview =
+        api.get("/api/households/$householdId/goals") { params("today" to today.toString()) }
 
     suspend fun recurring(householdId: String, today: LocalDate): RecurringOverview =
         api.get("/api/households/$householdId/recurring") { params("today" to today.toString()) }

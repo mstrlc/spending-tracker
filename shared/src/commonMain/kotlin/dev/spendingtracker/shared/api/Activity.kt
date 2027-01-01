@@ -28,6 +28,8 @@ enum class ActivityEntity {
     @SerialName("bank_row") BANK_ROW,
     @SerialName("import") IMPORT,
     @SerialName("recurring_payment") RECURRING_PAYMENT,
+    @SerialName("goal") GOAL,
+    @SerialName("goal_allocation") GOAL_ALLOCATION,
 }
 
 @Serializable
