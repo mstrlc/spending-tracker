@@ -216,7 +216,8 @@ export function GoalForm({ goal, overview, onDone }: { goal?: Goal; overview: Go
           >
             <PlusIcon /> Assign money
           </Button>
-          <p className="text-xs text-muted-foreground">The money stays where it is; this only says what it's for.</p>
+          <p className="text-xs text-muted-foreground">The money stays where it is; this only says what it's for.{(goal?.paidMinor ?? 0) > 0 && ` Count what was paid already (${formatMoney(goal!.paidMinor, currency)}): payments in the budget are drawn from it.`}
+          </p>
         </fieldset>
         <Field label="Notes" name="notes" error={save.error}>
           <Input value={notes} onChange={(e) => setNotes(e.target.value)} />

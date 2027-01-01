@@ -132,7 +132,7 @@ class ForecastTest {
         val client = newClient().also { it.signup() }
         val household = "/api/households/${client.createHousehold(currency = "CZK").id}"
         val at = "today=2027-01-31"
-        assertEquals(Forecast(null, emptyList(), emptyList(), null, null, 0, 0, emptyList()), client.get("$household/forecast?$at").body<Forecast>())
+        assertEquals(Forecast(null, emptyList(), emptyList(), null, null, 0, 0, emptyList(), emptyList()), client.get("$household/forecast?$at").body<Forecast>())
 
         val account = client.post("$household/accounts") { setBody(AccountInput("Current")) }.body<Account>()
         client.post("$household/accounts/${account.id}/balances") { setBody(AccountBalanceInput(LocalDate(2027, 1, 31), 100_000)) }

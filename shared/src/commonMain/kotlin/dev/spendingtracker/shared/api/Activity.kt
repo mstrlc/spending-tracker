@@ -30,6 +30,7 @@ enum class ActivityEntity {
     @SerialName("recurring_payment") RECURRING_PAYMENT,
     @SerialName("goal") GOAL,
     @SerialName("goal_allocation") GOAL_ALLOCATION,
+    @SerialName("goal_line") GOAL_LINE,
     @SerialName("planned_item") PLANNED_ITEM,
 }
 

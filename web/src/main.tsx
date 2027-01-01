@@ -15,6 +15,7 @@ import { TransfersPage } from "./transfers/TransfersPage";
 import { AssetsPage } from "./assets/AssetsPage";
 import { TripsPage } from "./trips/TripsPage";
 import { ForecastPage } from "./forecast/ForecastPage";
+import { GoalPage } from "./goals/GoalPage";
 import { GoalsPage } from "./goals/GoalsPage";
 import { RecurringPage } from "./recurring/RecurringPage";
 import { ReportsPage } from "./reports/ReportsPage";
@@ -107,6 +108,7 @@ createRoot(document.getElementById("root")!).render(
               <Route path="balances" element={<BalancesPage />} />
               <Route path="trips" element={<TripsPage />} />
               <Route path="goals" element={<GoalsPage />} />
+              <Route path="goals/:goalId" element={<GoalPage />} />
               <Route path="forecast" element={<ForecastPage />} />
               <Route path="recurring" element={<RecurringPage />} />
               <Route path="reports" element={<ReportsPage />} />

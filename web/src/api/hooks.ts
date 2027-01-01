@@ -22,6 +22,7 @@ import type {
   InboxRuleInput,
   OAuthAuthorizeRequest,
   GoalInput,
+  GoalLineInput,
   PlannedItemInput,
   RecurringPaymentInput,
   AssetInput,
@@ -673,6 +674,55 @@ export function useDeleteGoal(householdId: string) {
       unwrap(
         await api.DELETE("/api/households/{householdId}/goals/{goalId}", {
           params: { path: { householdId, goalId: id }, query: { version } },
+        }),
+      ),
+    onSettled: () => qc.invalidateQueries({ queryKey: keys.goals(householdId) }),
+  });
+}
+
+export function useSaveGoalLine(householdId: string, goalId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, input }: { id?: string; input: GoalLineInput }) =>
+      id === undefined
+        ? unwrap(
+            await api.POST("/api/households/{householdId}/goals/{goalId}/lines", {
+              params: { path: { householdId, goalId } },
+              body: input,
+            }),
+          )
+        : unwrap(
+            await api.PUT("/api/households/{householdId}/goals/{goalId}/lines/{lineId}", {
+              params: { path: { householdId, goalId, lineId: id } },
+              body: input,
+            }),
+          ),
+    onSettled: () => qc.invalidateQueries({ queryKey: keys.goals(householdId) }),
+  });
+}
+
+export function useDeleteGoalLine(householdId: string, goalId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, version }: { id: string; version: number }) =>
+      unwrap(
+        await api.DELETE("/api/households/{householdId}/goals/{goalId}/lines/{lineId}", {
+          params: { path: { householdId, goalId, lineId: id }, query: { version } },
+        }),
+      ),
+    onSettled: () => qc.invalidateQueries({ queryKey: keys.goals(householdId) }),
+  });
+}
+
+/** Says which budget line an expense pays for; null takes it off. */
+export function useSetGoalExpense(householdId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ expenseId, lineId }: { expenseId: string; lineId: string | null }) =>
+      unwrap(
+        await api.PUT("/api/households/{householdId}/goal-expenses/{expenseId}", {
+          params: { path: { householdId, expenseId } },
+          body: { lineId },
         }),
       ),
     onSettled: () => qc.invalidateQueries({ queryKey: keys.goals(householdId) }),

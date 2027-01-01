@@ -88,6 +88,10 @@ data class GoalForecast(
     val shortMinor: Long,
 )
 
+/** What's left to pay of a goal's budget line that has a due date, counted as a planned expense paid from the goal. */
+@Serializable
+data class ForecastGoalPayment(val goalId: String, val goalName: String, val lineId: String, val name: String, val date: LocalDate, val amountMinor: Long)
+
 @Serializable
 data class Forecast(
     /** Money at hand today; null (with no [months]) while no balance is known. */
@@ -105,4 +109,6 @@ data class Forecast(
     val basedOnMonths: Int,
     /** By date. */
     val planned: List<PlannedItem>,
+    /** From the goals' budgets, by date; overdue ones count in the running month. */
+    val goalPayments: List<ForecastGoalPayment>,
 )

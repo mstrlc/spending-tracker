@@ -15,6 +15,7 @@ import dev.spendingtracker.server.common.versionParam
 import dev.spendingtracker.server.db.AssetContributions
 import dev.spendingtracker.server.db.Assets
 import dev.spendingtracker.server.db.Categories
+import dev.spendingtracker.server.db.GoalLineExpenses
 import dev.spendingtracker.server.db.Goals
 import dev.spendingtracker.server.db.PlannedItems
 import dev.spendingtracker.server.db.dbQuery
@@ -27,6 +28,7 @@ import dev.spendingtracker.shared.api.ApiError
 import dev.spendingtracker.shared.api.AssetKind
 import dev.spendingtracker.shared.api.CategoryKind
 import dev.spendingtracker.shared.api.Forecast
+import dev.spendingtracker.shared.api.ForecastGoalPayment
 import dev.spendingtracker.shared.api.GoalForecast
 import dev.spendingtracker.shared.api.GoalStatus
 import dev.spendingtracker.shared.api.PlannedItem
@@ -180,6 +182,11 @@ private suspend fun RoutingCall.forecast(today: LocalDate, count: Int): Forecast
             .map { it.toItem() }
         val goals = loadGoals(householdId, today, window?.typical?.spendingMinor?.takeIf { it > 0 }).filter { it.status == GoalStatus.ACTIVE }
 
+        val goalPayments = goals.flatMap { goal ->
+            goal.lines.filter { it.dueDate != null && it.expectedMinor > it.paidMinor }
+                .map { ForecastGoalPayment(goal.id, goal.name, it.id, it.name, it.dueDate!!, it.expectedMinor - it.paidMinor) }
+        }.sortedBy { it.date }
+
         // An investment category's payments are counted with what is usually invested, not as spending.
         val investmentCategories = Categories.select(Categories.id)
             .where { (Categories.householdId eq householdId) and (Categories.kind eq CategoryKind.INVESTMENT.dbValue) }
@@ -188,7 +195,10 @@ private suspend fun RoutingCall.forecast(today: LocalDate, count: Int): Forecast
         val active = payments.filter { it.status == RecurringStatus.ACTIVE }
 
         val months = window?.months.orEmpty()
-        val spends = window?.spends.orEmpty()
+        // What a goal paid for is a one-off with a budget of its own, not everyday spending.
+        val forGoals = GoalLineExpenses.select(GoalLineExpenses.expenseId).where { GoalLineExpenses.householdId eq householdId }
+            .mapTo(HashSet()) { it[GoalLineExpenses.expenseId] }
+        val spends = window?.spends.orEmpty().filter { it.expenseId !in forGoals }
         val byMerchant = spends.groupBy { it.merchantId?.toString() }.mapValues { (_, rows) -> rows.sumOf { it.amountMinor } }
         val other = otherSpending(
             totalMinor = spends.sumOf { it.amountMinor },
@@ -212,8 +222,9 @@ private suspend fun RoutingCall.forecast(today: LocalDate, count: Int): Forecast
                     recurring = active.map { p -> Dues(p.expectedAmountMinor, p.anchorDate, p.intervalMonths) },
                     awaitedMinor = active.filter { p -> p.health == RecurringHealth.DUE }.sumOf { p -> p.expectedAmountMinor },
                     income = planned.filter { p -> p.kind == PlannedKind.INCOME }.map { p -> p.dues() },
-                    planned = planned.filter { p -> p.kind == PlannedKind.EXPENSE }.map { p -> PlannedOut(p.dues(), p.goalId?.let(Uuid::parse)) },
-                    goals = goals.map { g -> GoalPlan(Uuid.parse(g.id), g.targetMinor, g.savedMinor, g.monthlyMinor) },
+                    planned = planned.filter { p -> p.kind == PlannedKind.EXPENSE }.map { p -> PlannedOut(p.dues(), p.goalId?.let(Uuid::parse)) } +
+                        goalPayments.map { p -> PlannedOut(Dues(p.amountMinor, p.date, null, overdue = p.date <= today), Uuid.parse(p.goalId)) },
+                    goals = goals.map { g -> GoalPlan(Uuid.parse(g.id), g.targetMinor, g.savedMinor, g.monthlyMinor, g.paidMinor) },
                 ),
                 count,
             )
@@ -230,6 +241,7 @@ private suspend fun RoutingCall.forecast(today: LocalDate, count: Int): Forecast
             otherSpendingMinor = other,
             basedOnMonths = months.size,
             planned = planned,
+            goalPayments = goalPayments,
         )
     }
 }

@@ -14,7 +14,14 @@ import kotlin.uuid.Uuid
 // Pure calculations behind the forecast, kept apart from the database so the rules can be tested directly.
 
 /** Something due on [first] and, with an [intervalMonths], every so many months from it through [last]. */
-data class Dues(val amountMinor: Long, val first: LocalDate, val intervalMonths: Int?, val last: LocalDate? = null) {
+data class Dues(
+    val amountMinor: Long,
+    val first: LocalDate,
+    val intervalMonths: Int?,
+    val last: LocalDate? = null,
+    /** Should have been paid by now and wasn't: counted in the running month. */
+    val overdue: Boolean = false,
+) {
     /** The date it falls on in [month], if it does. */
     fun dateIn(month: YearMonth): LocalDate? {
         val apart = monthsApart(first.yearMonth, month)
@@ -29,8 +36,11 @@ data class Dues(val amountMinor: Long, val first: LocalDate, val intervalMonths:
 
 data class PlannedOut(val dues: Dues, val goalId: Uuid? = null)
 
-/** What a goal claims: [savedMinor] now and [monthlyMinor] more at each coming month, up to [targetMinor]. */
-data class GoalPlan(val id: Uuid, val targetMinor: Long?, val savedMinor: Long, val monthlyMinor: Long)
+/**
+ * What a goal claims: [savedMinor] put towards it now and [monthlyMinor] more at each coming month, up to [targetMinor],
+ * less the [paidMinor] of it that already left the accounts.
+ */
+data class GoalPlan(val id: Uuid, val targetMinor: Long?, val savedMinor: Long, val monthlyMinor: Long, val paidMinor: Long = 0)
 
 data class ForecastInputs(
     val today: LocalDate,
@@ -64,7 +74,7 @@ data class Projection(val months: List<ForecastMonth>, val goals: List<GoalOutco
 fun project(input: ForecastInputs, count: Int): Projection {
     val current = input.today.yearMonth
     val daysLeft = (current.numberOfDays - input.today.day).toDouble() / current.numberOfDays
-    val spent = mutableMapOf<Uuid, Long>()
+    val spent = input.goals.associateTo(mutableMapOf()) { it.id to it.paidMinor }
     val reached = mutableMapOf<Uuid, YearMonth>()
     val short = mutableMapOf<Uuid, YearMonth>()
     val shortBy = mutableMapOf<Uuid, Long>()
@@ -73,7 +83,7 @@ fun project(input: ForecastInputs, count: Int): Projection {
     val months = (0..count).map { i ->
         val month = current.shift(i)
         val share = if (i == 0) daysLeft else 1.0
-        fun List<Dues>.total() = filter { dues -> dues.dateIn(month)?.let { it > input.today } == true }.sumOf { it.amountMinor }
+        fun List<Dues>.total() = filter { dues -> if (dues.overdue) i == 0 else dues.dateIn(month)?.let { it > input.today } == true }.sumOf { it.amountMinor }
 
         val income = input.income.total()
         val recurring = input.recurring.total() + if (i == 0) input.awaitedMinor else 0L

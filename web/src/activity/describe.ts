@@ -37,6 +37,7 @@ const NOUNS: Record<ActivityEntry["entity"], string> = {
   recurring_payment: "recurring payment",
   goal: "goal",
   goal_allocation: "money for",
+  goal_line: "budget line",
   planned_item: "planned item",
 };
 
@@ -70,6 +71,10 @@ const LABELS: Record<string, string> = {
   targetMonths: "Months of spending",
   targetDate: "By",
   lastDate: "Until",
+  plannedMinor: "Planned",
+  agreedMinor: "Agreed",
+  dueDate: "Due",
+  settled: "Settled",
   goalId: "Paid from",
   monthlyMinor: "A month",
   priority: "Priority",
@@ -131,6 +136,8 @@ export function formatValue(field: string, value: string | null, lookups: Lookup
     case "valueMinor":
     case "expectedAmountMinor":
     case "targetMinor":
+    case "plannedMinor":
+    case "agreedMinor":
     case "monthlyMinor":
       return value === null ? "–" : formatMoney(Number(value), lookups.currency);
     case "categoryId":
@@ -170,6 +177,7 @@ export function formatValue(field: string, value: string | null, lookups: Lookup
       return value === null ? "No goal" : "a goal";
     case "targetDate":
     case "lastDate":
+    case "dueDate":
       // Often years ahead, so with its year.
       return value === null ? "–" : formatDate(value);
     case "expiresAt":
@@ -177,6 +185,7 @@ export function formatValue(field: string, value: string | null, lookups: Lookup
       return value === null ? "–" : new Date(value).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
     case "archived":
     case "createsDebt":
+    case "settled":
       return value === "true" ? "Yes" : "No";
     case "kind":
       // Category and income kinds; asset kinds (fund, stock, …) read as they are.

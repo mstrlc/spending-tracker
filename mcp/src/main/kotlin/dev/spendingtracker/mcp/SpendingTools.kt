@@ -363,7 +363,10 @@ class SpendingTools(private val api: SpendingApi, private val today: () -> Local
                 "planned monthly amount against what the date needs, when the plan gets there, and health (reached, " +
                 "on_track, behind, overdue, open when there's nothing to judge by, done). Also liquidMinor, the money " +
                 "at hand, and unassignedMinor, the part no goal claims: start from that, not from the balances, when " +
-                "asked whether something is affordable. The accounts list shows what's free in each.",
+                "asked whether something is affordable. The accounts list shows what's free in each. A goal's budget " +
+                "is its lines: the most each may cost (plannedMinor), the agreed price, due date, the expenses that paid " +
+                "for it and expectedMinor, what it will cost in all. Paid money is drawn from the goal's allocations; " +
+                "claims are what's left.",
             properties = props { householdId() },
         ) { args -> ApiJson.encodeToString(api.goals(household(args), today())) },
         SpendingTool(
@@ -374,7 +377,7 @@ class SpendingTools(private val api: SpendingApi, private val today: () -> Local
                 "investing, and credit cards paid off now. Each month has endMinor with a likely range (lowMinor to " +
                 "highMinor), what the goals' plans claim by then (goalsMinor) and what's left (freeMinor). Also when each " +
                 "goal is reached or falls short, shortMonth and emptyMonth (when goals claim too much, and when money runs " +
-                "out), and the planned items. An estimate: without planned income it only falls, so check planned first.",
+                "out), the planned items, and the unpaid budget lines with a due date (goalPayments). An estimate: without planned income it only falls, so check planned first.",
             properties = props {
                 householdId()
                 integer("months", "How many months after this one, 1-60; default 12")

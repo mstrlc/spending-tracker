@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { PlusIcon } from "lucide-react";
+import { Link, useNavigate } from "react-router";
 import { useAccounts, useDeleteGoal, useGoals, useMembers, useSaveGoal } from "../api/hooks";
 import type { Goal, GoalAccount } from "../api/types";
 import { AccountLabel, Chip, PersonLabel } from "../chips";
@@ -29,6 +30,8 @@ export function GoalsPage() {
   const pendingDeletes = usePendingDeleteIds();
   const [editor, setEditor] = useState<Editor>({ mode: "closed" });
   const close = () => setEditor({ mode: "closed" });
+  const navigate = useNavigate();
+  const pageOf = (g: Goal) => `/h/${household.id}/goals/${g.id}`;
 
   const overview = goals.data;
   const shown = (overview?.goals ?? []).filter((g) => !pendingDeletes.has(g.id));
@@ -98,10 +101,12 @@ export function GoalsPage() {
             </TableHeader>
             <TableBody>
               {active.map((g) => (
-                <TableRow key={g.id} className="cursor-pointer" onClick={() => setEditor({ mode: "edit", goal: g })}>
+                <TableRow key={g.id} className="cursor-pointer" onClick={() => navigate(pageOf(g))}>
                   <TableCell className="min-w-40 whitespace-normal">
                     <div className="flex flex-wrap items-center gap-2 font-medium">
-                      {g.name}
+                      <Link to={pageOf(g)} className="underline-offset-4 hover:underline" onClick={(e) => e.stopPropagation()}>
+                        {g.name}
+                      </Link>
                       <HealthChip goal={g} />
                     </div>
                     <GoalBar goal={g} className="mt-2 max-w-64" />
@@ -134,11 +139,17 @@ export function GoalsPage() {
                         </>
                       )}
                     </div>
+                    {g.paidMinor > 0 && (
+                      <div className="text-xs text-muted-foreground">
+                        <span className="amount">{formatAmount(g.paidMinor, currency)}</span> paid already
+                      </div>
+                    )}
                   </TableCell>
                   <TableCell className="text-right" onClick={(e) => e.stopPropagation()}>
                     <RowMenu
                       label={g.name}
                       actions={[
+                        { label: "Budget", onSelect: () => navigate(pageOf(g)) },
                         { label: "Assign money…", onSelect: () => setEditor({ mode: "money", goal: g }) },
                         { label: "Edit", onSelect: () => setEditor({ mode: "edit", goal: g }) },
                         { label: "Mark as done", onSelect: () => setStatus(g, "done") },
@@ -163,7 +174,11 @@ export function GoalsPage() {
               <TableBody>
                 {done.map((g) => (
                   <TableRow key={g.id}>
-                    <TableCell className="whitespace-normal font-medium">{g.name}</TableCell>
+                    <TableCell className="whitespace-normal font-medium">
+                      <Link to={pageOf(g)} className="underline-offset-4 hover:underline">
+                        {g.name}
+                      </Link>
+                    </TableCell>
                     <TableCell className="amount text-right text-muted-foreground">{formatAmount(g.savedMinor, currency)}</TableCell>
                     <TableCell className="w-12 text-right">
                       <RowMenu

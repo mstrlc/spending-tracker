@@ -79,8 +79,8 @@ fun Route.goalRoutes() = route("/goals") {
         val overview = dbQuery {
             val goals = loadGoals(householdId, today, typical)
             val active = goals.filter { it.status == GoalStatus.ACTIVE }
-            val assigned = active.sumOf { it.savedMinor }
-            val assignedByAccount = active.flatMap { it.allocations }.filter { it.accountId != null }
+            val assigned = active.sumOf { goal -> goal.claims.sumOf { it.amountMinor } }
+            val assignedByAccount = active.flatMap { it.claims }.filter { it.accountId != null }
                 .groupBy { it.accountId!! }.mapValues { (_, parts) -> parts.sumOf { it.amountMinor } }
             val liquid = wealth.liquidMinor.takeIf { wealth.liquidKnown }
             GoalsOverview(
@@ -303,15 +303,20 @@ internal fun loadGoals(householdId: Uuid, today: LocalDate, typicalSpendingMinor
         .groupBy({ it[GoalAllocations.goalId] }) {
             GoalAllocation(it[GoalAllocations.accountId]?.toString(), it[GoalAllocations.amountMinor])
         }
-    return rows.map { it.toGoal(allocations[it[Goals.id]].orEmpty().sortedByDescending { a -> a.amountMinor }, typicalSpendingMinor, today) }
+    val budgets = loadBudgets(householdId, rows.map { it[Goals.id] })
+    return rows.map {
+        val parts = allocations[it[Goals.id]].orEmpty().sortedByDescending { a -> a.amountMinor }
+        it.toGoal(parts, budgets[it[Goals.id]].orEmpty(), typicalSpendingMinor, today)
+    }
         .sortedWith(compareBy({ it.status }, { it.priority }, { it.targetDate ?: LocalDate(9999, 12, 31) }, { it.name.lowercase() }))
 }
 
-private fun ResultRow.toGoal(allocations: List<GoalAllocation>, typicalSpendingMinor: Long?, today: LocalDate): Goal {
+private fun ResultRow.toGoal(allocations: List<GoalAllocation>, budget: List<BudgetLine>, typicalSpendingMinor: Long?, today: LocalDate): Goal {
     val status = GoalStatus.valueOf(this[Goals.status].uppercase())
     val months = this[Goals.targetMonths]
     val target = this[Goals.targetMinor] ?: typicalSpendingMinor?.let { it * months!! }
-    val saved = allocations.sumOf { it.amountMinor }
+    val paid = budget.sumOf { it.line.paidMinor }
+    val saved = maxOf(allocations.sumOf { it.amountMinor }, paid)
     val progress = goalProgress(target, saved, this[Goals.monthlyMinor], this[Goals.targetDate], status == GoalStatus.DONE, today)
     return Goal(
         id = this[Goals.id].toString(),
@@ -327,6 +332,9 @@ private fun ResultRow.toGoal(allocations: List<GoalAllocation>, typicalSpendingM
         version = this[Goals.version],
         allocations = allocations,
         savedMinor = saved,
+        paidMinor = paid,
+        claims = if (status == GoalStatus.DONE) emptyList() else drawDown(allocations, budget.flatMap { it.payments }),
+        lines = budget.map { it.line },
         remainingMinor = progress.remainingMinor,
         neededMonthlyMinor = progress.neededMonthlyMinor,
         expectedMonth = progress.expectedMonth?.toString(),
