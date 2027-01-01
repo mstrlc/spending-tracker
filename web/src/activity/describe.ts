@@ -1,5 +1,5 @@
 import type { Account, ActivityEntry, Category, FieldChange, Member, Merchant, Trip } from "../api/types";
-import { formatDay } from "../lib/dates";
+import { formatDate, formatDay } from "../lib/dates";
 import { formatMoney } from "../lib/money";
 
 /** What the activity log needs to turn ids and minor units back into names and amounts. */
@@ -35,6 +35,8 @@ const NOUNS: Record<ActivityEntry["entity"], string> = {
   bank_row: "bank row",
   import: "import",
   recurring_payment: "recurring payment",
+  goal: "goal",
+  goal_allocation: "money for",
 };
 
 const LABELS: Record<string, string> = {
@@ -63,6 +65,11 @@ const LABELS: Record<string, string> = {
   expectedAmountMinor: "Expected",
   intervalMonths: "Every",
   anchorDate: "Due from",
+  targetMinor: "Target",
+  targetMonths: "Months of spending",
+  targetDate: "By",
+  monthlyMinor: "A month",
+  priority: "Priority",
   iban: "IBAN",
   ownerUserId: "Owner",
   currency: "Currency",
@@ -100,7 +107,7 @@ export function describeAction(entry: ActivityEntry): [string, string, string] {
     entry.label ||
     (entry.entity === "asset_contribution" || entry.entity === "asset_valuation" || entry.entity === "asset_fee"
       ? "a deleted asset"
-      : `untitled ${NOUNS[entry.entity]}`);
+      : entry.entity === "goal_allocation" ? "a deleted goal" : `untitled ${NOUNS[entry.entity]}`);
   if (entry.entity === "member") {
     const self = entry.actorUserId !== null && entry.actorUserId === entry.entityId;
     if (entry.action === "create") return self ? ["", name, "joined"] : [`${who} added`, name, ""];
@@ -120,6 +127,8 @@ export function formatValue(field: string, value: string | null, lookups: Lookup
     case "amountMinor":
     case "valueMinor":
     case "expectedAmountMinor":
+    case "targetMinor":
+    case "monthlyMinor":
       return value === null ? "–" : formatMoney(Number(value), lookups.currency);
     case "categoryId":
     case "parentId":
@@ -154,6 +163,9 @@ export function formatValue(field: string, value: string | null, lookups: Lookup
     case "startDate":
     case "endDate":
       return value === null ? "–" : formatDay(value);
+    case "targetDate":
+      // Often years ahead, so with its year.
+      return value === null ? "–" : formatDate(value);
     case "expiresAt":
     case "acceptedAt":
       return value === null ? "–" : new Date(value).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });

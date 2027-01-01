@@ -938,6 +938,10 @@ internal data class Wealth(
     val liquidMinor: Long,
     /** Accounts whose balance was read from the bank on or before the day. */
     val accountsRead: Int,
+    /** What [liquidMinor] adds up from: each account's balance, by id. */
+    val liquidAccounts: Map<Uuid, Long>,
+    /** Whether any balance or savings asset stands behind [liquidMinor]; false means unknown rather than none. */
+    val liquidKnown: Boolean,
 )
 
 /**
@@ -973,13 +977,14 @@ private fun Book.wealth(on: LocalDate, accountKinds: Map<Uuid, String>): Wealth 
     // Savings counted through their account's balance aren't counted again.
     val otherSavings = standings
         .filter { (row, kind, _) -> kind == AssetKind.SAVINGS && row[Assets.accountId] !in liquidAccountIds }
-        .sumOf { it.third.valueMinor }
     return Wealth(
         accountsMinor = balances.filter { it.first !in followed }.sumOf { it.third },
         assetsMinor = standings.filter { !it.second.liability }.sumOf { it.third.valueMinor },
         liabilitiesMinor = standings.filter { it.second.liability }.sumOf { it.third.valueMinor },
-        liquidMinor = liquidBalances.sumOf { it.third } + otherSavings,
+        liquidMinor = liquidBalances.sumOf { it.third } + otherSavings.sumOf { it.third.valueMinor },
         accountsRead = balances.count { it.first in feedsByAccount.keys && it.first !in ledger.accountIds },
+        liquidAccounts = liquidBalances.associate { it.first to it.third },
+        liquidKnown = liquidBalances.isNotEmpty() || otherSavings.isNotEmpty(),
     )
 }
 

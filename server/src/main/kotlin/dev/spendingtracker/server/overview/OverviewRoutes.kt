@@ -27,11 +27,13 @@ import dev.spendingtracker.shared.api.ApiError
 import dev.spendingtracker.shared.api.AssetKind
 import dev.spendingtracker.shared.api.IncomeKind
 import dev.spendingtracker.shared.api.Overview
+import dev.spendingtracker.shared.api.TypicalMonth
 import io.github.smiley4.ktoropenapi.get
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.route
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.YearMonth
 import kotlinx.datetime.todayIn
@@ -96,54 +98,7 @@ fun Route.overviewRoutes() = route("/overview") {
         // The longest look back: anomalies of the month before, against the 12 months before that.
         val windowStart = month.shift(-BASELINE_MONTHS - 1)
 
-        val (flows, firstMonth) = dbQuery {
-            val merchants = merchantNames(householdId)
-            val categories = Categories.selectAll().where { Categories.householdId eq householdId }.associateBy { it[Categories.id] }
-            // Refunds are counted in their original's month and category (see loadSpendingParts).
-            val spends = loadSpendingParts(householdId, windowStart.firstDay, month.lastDay).map { part ->
-                val category = part.categoryId?.let(categories::get)
-                val top = category?.get(Categories.parentId)?.let(categories::get) ?: category
-                Spend(
-                    date = part.date,
-                    amountMinor = part.amountMinor,
-                    merchant = part.merchantId?.let(merchants::get).orEmpty(),
-                    topCategoryId = top?.get(Categories.id),
-                    investment = top?.get(Categories.kind) == "investment",
-                    ownerUserId = part.ownerUserId,
-                )
-            }
-            val earnings = Income.selectAll()
-                .where { (Income.householdId eq householdId) and (Income.earnedMonth.between(windowStart.firstDay, month.lastDay)) }
-                .orderBy(Income.earnedMonth to SortOrder.DESC)
-                // Counted in the month it was earned, whenever it arrived.
-                .map {
-                    val deduction = it[Income.kind] == IncomeKind.DEDUCTION.dbValue
-                    Earning(it[Income.earnedMonth], it.netIncomeMinor(), it[Income.sourceName], deduction, it[Income.recipientUserId])
-                }
-            // Money borrowed on or repaid to a liability (a loan, card debt) isn't invested.
-            val liabilityKinds = AssetKind.entries.filter { it.liability }.map { it.name.lowercase() }
-            val contributions = AssetContributions.join(Assets, JoinType.INNER, AssetContributions.assetId, Assets.id)
-                .select(AssetContributions.date, AssetContributions.amountMinor, Assets.ownerUserId)
-                .where {
-                    (AssetContributions.householdId eq householdId) and
-                        (AssetContributions.date.between(windowStart.firstDay, month.lastDay)) and
-                        (Assets.kind notInList liabilityKinds)
-                }
-                .map { Dated(it[AssetContributions.date], it[AssetContributions.amountMinor]) to it[Assets.ownerUserId] }
-            // Where the ledger starts: months before it are unknown, not empty. Spending and income mark it; an asset's
-            // history can reach back years before (statements entered for its cost and return), so its contributions
-            // set the start only when nothing else has been recorded.
-            val firstExpense = Expenses.select(Expenses.date.min()).where { Expenses.householdId eq householdId }.single()[Expenses.date.min()]
-            val firstIncome = Income.select(Income.earnedMonth.min()).where { Income.householdId eq householdId }.single()[Income.earnedMonth.min()]
-            val firstContribution by lazy {
-                AssetContributions.join(Assets, JoinType.INNER, AssetContributions.assetId, Assets.id)
-                    .select(AssetContributions.date.min())
-                    .where { (AssetContributions.householdId eq householdId) and (Assets.kind notInList liabilityKinds) }
-                    .single()[AssetContributions.date.min()]
-            }
-            val ledgerStart = listOfNotNull(firstExpense, firstIncome).minOrNull() ?: firstContribution
-            Flows(spends, earnings, contributions) to ledgerStart?.yearMonth
-        }
+        val (flows, firstMonth) = dbQuery { loadFlows(householdId, windowStart, month) }
         val (allSpends, allEarnings, allContributions) = flows
         val spends = allSpends.filter { keep(it.ownerUserId) }
         val earnings = allEarnings.filter { keep(it.ownerUserId) }
@@ -192,6 +147,69 @@ fun Route.overviewRoutes() = route("/overview") {
         )
         call.respond(overview)
     }
+}
+
+/**
+ * What was spent, earned and invested from [from] through [to], and the month the ledger starts (null when it's empty).
+ * Call inside a transaction.
+ */
+private fun loadFlows(householdId: Uuid, from: YearMonth, to: YearMonth): Pair<Flows, YearMonth?> {
+    val merchants = merchantNames(householdId)
+    val categories = Categories.selectAll().where { Categories.householdId eq householdId }.associateBy { it[Categories.id] }
+    // Refunds are counted in their original's month and category (see loadSpendingParts).
+    val spends = loadSpendingParts(householdId, from.firstDay, to.lastDay).map { part ->
+        val category = part.categoryId?.let(categories::get)
+        val top = category?.get(Categories.parentId)?.let(categories::get) ?: category
+        Spend(
+            date = part.date,
+            amountMinor = part.amountMinor,
+            merchant = part.merchantId?.let(merchants::get).orEmpty(),
+            topCategoryId = top?.get(Categories.id),
+            investment = top?.get(Categories.kind) == "investment",
+            ownerUserId = part.ownerUserId,
+        )
+    }
+    val earnings = Income.selectAll()
+        .where { (Income.householdId eq householdId) and (Income.earnedMonth.between(from.firstDay, to.lastDay)) }
+        .orderBy(Income.earnedMonth to SortOrder.DESC)
+        // Counted in the month it was earned, whenever it arrived.
+        .map {
+            val deduction = it[Income.kind] == IncomeKind.DEDUCTION.dbValue
+            Earning(it[Income.earnedMonth], it.netIncomeMinor(), it[Income.sourceName], deduction, it[Income.recipientUserId])
+        }
+    // Money borrowed on or repaid to a liability (a loan, card debt) isn't invested.
+    val liabilityKinds = AssetKind.entries.filter { it.liability }.map { it.name.lowercase() }
+    val contributions = AssetContributions.join(Assets, JoinType.INNER, AssetContributions.assetId, Assets.id)
+        .select(AssetContributions.date, AssetContributions.amountMinor, Assets.ownerUserId)
+        .where {
+            (AssetContributions.householdId eq householdId) and
+                (AssetContributions.date.between(from.firstDay, to.lastDay)) and
+                (Assets.kind notInList liabilityKinds)
+        }
+        .map { Dated(it[AssetContributions.date], it[AssetContributions.amountMinor]) to it[Assets.ownerUserId] }
+    // Where the ledger starts: months before it are unknown, not empty. Spending and income mark it; an asset's
+    // history can reach back years before (statements entered for its cost and return), so its contributions
+    // set the start only when nothing else has been recorded.
+    val firstExpense = Expenses.select(Expenses.date.min()).where { Expenses.householdId eq householdId }.single()[Expenses.date.min()]
+    val firstIncome = Income.select(Income.earnedMonth.min()).where { Income.householdId eq householdId }.single()[Income.earnedMonth.min()]
+    val firstContribution by lazy {
+        AssetContributions.join(Assets, JoinType.INNER, AssetContributions.assetId, Assets.id)
+            .select(AssetContributions.date.min())
+            .where { (AssetContributions.householdId eq householdId) and (Assets.kind notInList liabilityKinds) }
+            .single()[AssetContributions.date.min()]
+    }
+    val ledgerStart = listOfNotNull(firstExpense, firstIncome).minOrNull() ?: firstContribution
+    return Flows(spends, earnings, contributions) to ledgerStart?.yearMonth
+}
+
+/** The household's typical month as of [today], the one the overview's runway is measured with. */
+internal suspend fun householdTypicalMonth(householdId: Uuid, today: LocalDate): TypicalMonth? {
+    val month = today.yearMonth
+    val from = month.shift(-(BASELINE_MONTHS - 1))
+    val (flows, firstMonth) = dbQuery { loadFlows(householdId, from, month) }
+    val start = maxOf(firstMonth ?: return null, from)
+    val complete = monthsBetween(start, month).dropLast(1)
+    return typicalMonth(complete.map { monthFlow(it, flows.spends, flows.earnings, flows.contributions.map { c -> c.first }) })
 }
 
 /** Each feed's reach and last sync, the one reaching least far first, and the pending rows. Call inside a transaction. */

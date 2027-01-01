@@ -356,6 +356,17 @@ class SpendingTools(private val api: SpendingApi, private val today: () -> Local
             properties = props { householdId() },
         ) { args -> ApiJson.encodeToString(api.recurring(household(args), today())) },
         SpendingTool(
+            name = "get_goals",
+            title = "Savings goals",
+            description = "What the household saves for, as of today: each goal's target (an amount, or targetMonths of " +
+                "typical spending), date, priority, money assigned to it and from which accounts, what's remaining, the " +
+                "planned monthly amount against what the date needs, when the plan gets there, and health (reached, " +
+                "on_track, behind, overdue, open when there's nothing to judge by, done). Also liquidMinor, the money " +
+                "at hand, and unassignedMinor, the part no goal claims: start from that, not from the balances, when " +
+                "asked whether something is affordable. The accounts list shows what's free in each.",
+            properties = props { householdId() },
+        ) { args -> ApiJson.encodeToString(api.goals(household(args), today())) },
+        SpendingTool(
             name = "get_debts",
             title = "Who owes whom",
             description = "Debts between members after every expense and settlement so far (balances), and what " +

@@ -21,6 +21,7 @@ import type {
   IncomeInput,
   InboxRuleInput,
   OAuthAuthorizeRequest,
+  GoalInput,
   RecurringPaymentInput,
   AssetInput,
   MerchantInput,
@@ -61,6 +62,8 @@ export const keys = {
   fees: (id: string, assetId: string) => ["households", id, "assets", assetId, "fees"] as const,
   assetHistory: (id: string, assetId?: string) => ["households", id, "assets", "history", assetId ?? "all"] as const,
   assetSummary: (id: string) => ["households", id, "assets", "summary"] as const,
+  // Under "assets" too: whatever moves a balance changes how much isn't assigned to a goal.
+  goals: (id: string) => ["households", id, "assets", "goals"] as const,
   // Under "assets", so anything that refreshes the holdings refreshes the account values too.
   accountValues: (id: string) => ["households", id, "assets", "accounts"] as const,
   accountBalances: (id: string, accountId: string) => ["households", id, "assets", "accounts", accountId, "balances"] as const,
@@ -625,6 +628,51 @@ export function useDeleteRecurring(householdId: string) {
         }),
       ),
     onSettled: () => qc.invalidateQueries({ queryKey: keys.recurring(householdId) }),
+  });
+}
+
+// ---- Goals ----
+
+/** The goals as they stand on [today], and how much money at hand is assigned to them. */
+export function useGoals(householdId: string, today: string) {
+  return useQuery({
+    queryKey: [...keys.goals(householdId), today],
+    queryFn: async () =>
+      unwrap(await api.GET("/api/households/{householdId}/goals", { params: { path: { householdId }, query: { today } } })),
+  });
+}
+
+export function useSaveGoal(householdId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, input }: { id?: string; input: GoalInput }) =>
+      id === undefined
+        ? unwrap(
+            await api.POST("/api/households/{householdId}/goals", {
+              params: { path: { householdId }, query: { today: todayIso() } },
+              body: input,
+            }),
+          )
+        : unwrap(
+            await api.PUT("/api/households/{householdId}/goals/{goalId}", {
+              params: { path: { householdId, goalId: id }, query: { today: todayIso() } },
+              body: input,
+            }),
+          ),
+    onSettled: () => qc.invalidateQueries({ queryKey: keys.goals(householdId) }),
+  });
+}
+
+export function useDeleteGoal(householdId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, version }: { id: string; version: number }) =>
+      unwrap(
+        await api.DELETE("/api/households/{householdId}/goals/{goalId}", {
+          params: { path: { householdId, goalId: id }, query: { version } },
+        }),
+      ),
+    onSettled: () => qc.invalidateQueries({ queryKey: keys.goals(householdId) }),
   });
 }
 

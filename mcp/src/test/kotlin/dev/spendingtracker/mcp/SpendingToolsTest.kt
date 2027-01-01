@@ -10,6 +10,8 @@ import dev.spendingtracker.shared.api.AccountValueSource
 import dev.spendingtracker.shared.api.BankFeed
 import dev.spendingtracker.shared.api.BankInstitution
 import dev.spendingtracker.shared.api.FeedBalance
+import dev.spendingtracker.shared.api.GoalAccount
+import dev.spendingtracker.shared.api.GoalsOverview
 import dev.spendingtracker.shared.api.FeedSyncResult
 import dev.spendingtracker.shared.api.SyncResult
 import dev.spendingtracker.shared.api.Merchant
@@ -82,6 +84,9 @@ class SpendingToolsTest {
             path.endsWith("/bank-feeds") && feedsFail ->
                 json(ApiJson.encodeToString(ApiError("internal", "Broken")), HttpStatusCode.InternalServerError)
             path.endsWith("/bank-feeds") -> json(ApiJson.encodeToString(listOf(feed(FEED))))
+            path.endsWith("/goals") -> json(ApiJson.encodeToString(
+                GoalsOverview(emptyList(), 500_000, 300_000, 200_000, 5_900, 40_000, listOf(GoalAccount(ACCOUNT, 500_000, 300_000, 200_000))),
+            ))
             path.endsWith("/trips") -> json(ApiJson.encodeToString(listOf(Trip(TRIP, "Alps", LocalDate(2026, 2, 1), LocalDate(2026, 2, 8), "", 1, 0, 0))))
             path.endsWith("/assets/accounts") ->
                 json(ApiJson.encodeToString(listOf(AccountValue(ACCOUNT, 123_400, AccountValueSource.BANK, LocalDate(2026, 11, 28)))))
@@ -279,6 +284,14 @@ class SpendingToolsTest {
     fun recurringIsAsOfToday() = runTest {
         tool("get_recurring").call(JsonObject(emptyMap()))
         assertEquals("2026-11-29", requests.last().url.parameters["today"])
+    }
+
+    @Test
+    fun goalsAreAsOfTodayWithWhatIsUnassigned() = runTest {
+        val outcome = tool("get_goals").call(JsonObject(emptyMap()))
+        assertFalse(outcome.isError, outcome.text)
+        assertEquals("2026-11-29", requests.last().url.parameters["today"])
+        assertTrue("\"unassignedMinor\":200000" in outcome.text, outcome.text)
     }
 
     @Test

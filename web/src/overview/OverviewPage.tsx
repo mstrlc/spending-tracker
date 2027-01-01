@@ -1,8 +1,11 @@
 import type { ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
-import { useCategories, useMembers, useOverview } from "../api/hooks";
+import { useCategories, useGoals, useMembers, useOverview } from "../api/hooks";
 import type { Category, FeedFreshness, Freshness, MonthFlow, NetWorth, Overview } from "../api/types";
 import { categoryTone, Chip } from "../chips";
+import { GoalBar } from "../goals/GoalBar";
+import { percentSaved } from "../goals/goal";
+import { HealthChip } from "../goals/GoalsPage";
 import { useHousehold } from "../households/HouseholdPages";
 import { formatDate, formatMonth, shiftDays, todayIso } from "../lib/dates";
 import { formatAmount } from "../lib/money";
@@ -241,6 +244,7 @@ function OverviewBody({
         </OverviewCard>
 
         <NetWorthCard netWorth={data.netWorth} currency={currency} household={filtered} />
+        <GoalsCard currency={currency} />
         <FreshnessCard feeds={data.freshness.feeds} />
 
         <OverviewCard
@@ -437,6 +441,51 @@ function NetWorthCard({ netWorth, currency, household }: { netWorth: NetWorth; c
           />
         </div>
       )}
+    </OverviewCard>
+  );
+}
+
+/** The household's goals as they stand today, whatever month is shown; nothing until there is one. */
+function GoalsCard({ currency }: { currency: string }) {
+  const household = useHousehold();
+  const goals = useGoals(household.id, todayIso()).data;
+  const active = goals?.goals.filter((g) => g.status === "active") ?? [];
+  if (!goals || active.length === 0) return null;
+  const left = goals.unassignedMinor;
+  return (
+    <OverviewCard
+      title="Goals"
+      subtitle={
+        left === null ? (
+          "Today"
+        ) : left < 0 ? (
+          <>
+            Goals claim <span className="amount">{formatAmount(-left, currency)}</span> more than there is
+          </>
+        ) : (
+          <>
+            <span className="amount">{formatAmount(left, currency)}</span> at hand isn't assigned to any
+          </>
+        )
+      }
+    >
+      <ul className="flex flex-col gap-4 text-sm">
+        {active.slice(0, 5).map((g) => (
+          <li key={g.id} className="flex flex-col gap-1.5">
+            <span className="flex items-center justify-between gap-3">
+              <span className="flex min-w-0 items-center gap-2">
+                <span className="truncate">{g.name}</span>
+                <HealthChip goal={g} />
+              </span>
+              <span className="amount">{g.targetMinor === null ? formatAmount(g.savedMinor, currency) : `${percentSaved(g)}%`}</span>
+            </span>
+            <GoalBar goal={g} />
+          </li>
+        ))}
+      </ul>
+      <Link to={`/h/${household.id}/goals`} className="mt-4 inline-block text-sm font-medium underline underline-offset-4">
+        {active.length > 5 ? `All ${active.length} goals` : "See goals"}
+      </Link>
     </OverviewCard>
   );
 }
