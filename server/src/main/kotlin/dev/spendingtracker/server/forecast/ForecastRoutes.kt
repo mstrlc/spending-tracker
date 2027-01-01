@@ -172,7 +172,8 @@ fun Route.forecastRoutes() {
     }
 }
 
-private suspend fun RoutingCall.forecast(today: LocalDate, count: Int): Forecast {
+/** Money at hand projected from [today] to the end of the running month and of the [count] after it. */
+internal suspend fun RoutingCall.forecast(today: LocalDate, count: Int): Forecast {
     val householdId = household.id
     val wealth = wealthOn(today)
     val window = typicalWindow(householdId, today)

@@ -1108,6 +1108,56 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/households/{householdId}/wants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Things the household would like to buy, and when each fits into the money no goal claims. */
+        get: operations["getWants"];
+        put?: never;
+        post: operations["createWant"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/households/{householdId}/wants/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Reads a product's page to fill in a want with. Saves nothing. */
+        post: operations["previewWant"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/households/{householdId}/wants/{wantId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["updateWant"];
+        post?: never;
+        delete: operations["deleteWant"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/households/{householdId}/split-rules": {
         parameters: {
             query?: never;
@@ -3546,6 +3596,129 @@ export interface components {
              */
             version?: null | number;
         };
+        /** Want */
+        Want: {
+            /** String */
+            id: string;
+            /** String */
+            name: string;
+            /** String */
+            url: string;
+            /** String */
+            imageUrl: string;
+            /** String */
+            shop: string;
+            /**
+             * Long
+             * Format: int64
+             */
+            priceMinor: null | number;
+            /** String */
+            categoryId: null | string;
+            /** String */
+            ownerUserId: null | string;
+            /** String */
+            notes: string;
+            status: components["schemas"]["WantStatus"];
+            /**
+             * Int
+             * Format: int32
+             */
+            version: number;
+            fit: null | components["schemas"]["WantFit"];
+            /** String */
+            fitMonth: null | string;
+        };
+        /**
+         * WantStatus
+         * @enum {string}
+         */
+        WantStatus: "wanted" | "bought" | "dropped";
+        /**
+         * WantFit
+         * @enum {string}
+         */
+        WantFit: "now" | "later" | "not_within_year";
+        /** WantsOverview */
+        WantsOverview: {
+            /** ArrayList<Want> */
+            wants: components["schemas"]["Want"][];
+            /**
+             * Long
+             * Format: int64
+             */
+            freeMinor: null | number;
+            /** String */
+            lowestMonth: null | string;
+            /**
+             * Long
+             * Format: int64
+             */
+            totalMinor: number;
+            totalFit: null | components["schemas"]["WantFit"];
+            /** String */
+            totalFitMonth: null | string;
+            /** Boolean */
+            hasGoals: boolean;
+            /** Boolean */
+            hasPlannedIncome: boolean;
+        };
+        /** WantInput */
+        WantInput: {
+            /** String */
+            name: string;
+            /** String */
+            url?: string;
+            /** String */
+            imageUrl?: string;
+            /** String */
+            shop?: string;
+            /**
+             * Long
+             * Format: int64
+             */
+            priceMinor?: null | number;
+            /** String */
+            categoryId?: null | string;
+            /** String */
+            ownerUserId?: null | string;
+            /** String */
+            notes?: string;
+            status?: components["schemas"]["WantStatus"];
+            /**
+             * Int
+             * Format: int32
+             */
+            version?: null | number;
+        };
+        /** WantPreviewInput */
+        WantPreviewInput: {
+            /** String */
+            url: string;
+        };
+        /** WantPreview */
+        WantPreview: {
+            /** String */
+            url: string;
+            /** String */
+            name: string;
+            /** String */
+            imageUrl: string;
+            /** String */
+            shop: string;
+            /**
+             * Long
+             * Format: int64
+             */
+            priceMinor: null | number;
+            /**
+             * Long
+             * Format: int64
+             */
+            originalPriceMinor: null | number;
+            /** String */
+            originalCurrency: null | string;
+        };
         /** SplitRule */
         SplitRule: {
             /** String */
@@ -4958,7 +5131,7 @@ export interface components {
          * ActivityEntity
          * @enum {string}
          */
-        ActivityEntity: "household" | "member" | "invite" | "account" | "account_balance" | "category" | "expense" | "expense_line" | "income" | "asset" | "asset_contribution" | "asset_valuation" | "asset_fee" | "trip" | "merchant" | "split_rule" | "split_share" | "settlement" | "transfer" | "bank_row" | "import" | "recurring_payment" | "goal" | "goal_allocation" | "goal_line" | "planned_item";
+        ActivityEntity: "household" | "member" | "invite" | "account" | "account_balance" | "category" | "expense" | "expense_line" | "income" | "asset" | "asset_contribution" | "asset_valuation" | "asset_fee" | "trip" | "merchant" | "split_rule" | "split_share" | "settlement" | "transfer" | "bank_row" | "import" | "recurring_payment" | "goal" | "goal_allocation" | "goal_line" | "planned_item" | "want";
         /** ActivityEntry */
         ActivityEntry: {
             /**
@@ -8724,6 +8897,217 @@ export interface operations {
             path: {
                 householdId: string;
                 itemId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    getWants: {
+        parameters: {
+            query?: {
+                /** @description The caller's date, YYYY-MM-DD; defaults to the server's */
+                today?: string;
+            };
+            header?: never;
+            path: {
+                householdId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WantsOverview"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not a member of this household, or no such household */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    createWant: {
+        parameters: {
+            query?: {
+                today?: string;
+            };
+            header?: never;
+            path: {
+                householdId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["WantInput"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Want"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not a member of this household, or no such household */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    previewWant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["WantPreviewInput"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WantPreview"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not a member of this household, or no such household */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    updateWant: {
+        parameters: {
+            query?: {
+                today?: string;
+            };
+            header?: never;
+            path: {
+                householdId: string;
+                wantId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["WantInput"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Want"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    deleteWant: {
+        parameters: {
+            query: {
+                version: number;
+            };
+            header?: never;
+            path: {
+                householdId: string;
+                wantId: string;
             };
             cookie?: never;
         };

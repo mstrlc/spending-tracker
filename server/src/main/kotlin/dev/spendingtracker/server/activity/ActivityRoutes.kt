@@ -219,7 +219,7 @@ private fun ResultRow.toEntry(
         ActivityEntity.GOAL_ALLOCATION -> current.text("goal_id")?.let(goals::get)
         ActivityEntity.HOUSEHOLD, ActivityEntity.ACCOUNT, ActivityEntity.CATEGORY, ActivityEntity.ASSET,
         ActivityEntity.TRIP, ActivityEntity.MERCHANT, ActivityEntity.GOAL,
-        ActivityEntity.GOAL_LINE, ActivityEntity.PLANNED_ITEM -> current.text("name")
+        ActivityEntity.GOAL_LINE, ActivityEntity.PLANNED_ITEM, ActivityEntity.WANT -> current.text("name")
     }
     val actor = this[AuditLog.actorUserId]
     return ActivityEntry(

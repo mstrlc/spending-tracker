@@ -48,6 +48,7 @@ fun apiTest(
     signupOpen: Boolean = true,
     behindProxy: Boolean = false,
     orderMail: dev.spendingtracker.server.order.OrderMailSetup? = null,
+    productPages: dev.spendingtracker.server.want.ProductPages? = null,
     block: suspend ApplicationTestBuilder.() -> Unit,
 ) = testApplication {
     TestDatabase.reset()
@@ -57,6 +58,7 @@ fun apiTest(
         module(
             TestDatabase.dataSource,
             marketData = market,
+            productPages = productPages ?: dev.spendingtracker.server.want.ProductPages(),
             bankSetup = setup,
             orderParsers = orderParsers,
             signupOpen = signupOpen,

@@ -37,6 +37,8 @@ import dev.spendingtracker.server.order.OrderMailSetup
 import dev.spendingtracker.server.order.OrderMailer
 import dev.spendingtracker.server.order.orderMailer
 import dev.spendingtracker.server.order.orderParsers
+import dev.spendingtracker.server.want.ProductPages
+import dev.spendingtracker.server.want.productPages
 import io.github.smiley4.ktoropenapi.OpenApi
 import io.github.smiley4.ktoropenapi.config.AuthKeyLocation
 import io.github.smiley4.ktoropenapi.config.AuthScheme
@@ -106,6 +108,7 @@ fun Application.module(
     dataSource: DataSource,
     secureCookies: Boolean = false,
     marketData: MarketData = LiveMarketData(),
+    productPages: ProductPages = ProductPages(),
     bankSetup: BankSetup? = null,
     bankSyncHour: Int? = null,
     orderParsers: List<OrderParser> = defaultOrderParsers,
@@ -121,6 +124,7 @@ fun Application.module(
     val oauth = OAuthServer(appUrl.trimEnd('/'))
     val loopbackEngine by lazy { mcpEngine?.invoke() ?: Java.create() }
     market = Market(marketData)
+    this.productPages = productPages
     this.orderParsers = orderParsers
     orderMailer = orderMail?.let { OrderMailer(it, { this.orderParsers }) }
     orderMailer?.takeIf { it.every.isFinite() }?.let { mailer ->

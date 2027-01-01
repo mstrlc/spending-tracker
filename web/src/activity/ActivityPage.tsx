@@ -30,6 +30,7 @@ const FILTERS: { value: ActivityEntity | ""; label: string }[] = [
   { value: "goal_allocation", label: "Money for goals" },
   { value: "goal_line", label: "Goal budgets" },
   { value: "planned_item", label: "Planned items" },
+  { value: "want", label: "Wants" },
   { value: "merchant", label: "Merchants" },
   { value: "account", label: "Accounts" },
   { value: "category", label: "Categories" },

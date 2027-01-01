@@ -34,6 +34,7 @@ All but `sync_bank_feed` are annotated `readOnlyHint` and only send GET requests
 | `get_recurring` | Subscriptions and regular bills with their health (ok, due, missed, changed), suggestions, monthly cost |
 | `get_goals` | Savings goals: target, date, money assigned and from where, whether the monthly plan is enough, its budget with what was agreed and paid, and the money at hand no goal claims |
 | `get_forecast` | Money at hand projected by month for up to five years, against what the goals claim: what comes in and goes out, the likely range, and when goals are reached or money runs short |
+| `list_wants` | Things the household would like to buy (default still wanted), and whether each fits beside the goals now, by a later month or not within a year |
 | `get_debts` | Who owes whom, and what moved it in a period |
 | `list_settlements` | Members paying each other back |
 | `list_split_rules` | How shared expenses are split, by default and per category |

@@ -26,6 +26,7 @@ import dev.spendingtracker.server.bank.bankRoutes
 import dev.spendingtracker.server.inbox.inboxRoutes
 import dev.spendingtracker.server.debt.debtRoutes
 import dev.spendingtracker.server.trip.tripRoutes
+import dev.spendingtracker.server.want.wantRoutes
 import dev.spendingtracker.server.forecast.forecastRoutes
 import dev.spendingtracker.server.goal.goalBudgetRoutes
 import dev.spendingtracker.server.goal.goalRoutes
@@ -342,6 +343,7 @@ fun Route.householdRoutes() = route("/households") {
         goalRoutes()
         goalBudgetRoutes()
         forecastRoutes()
+        wantRoutes()
         debtRoutes()
         merchantRoutes()
         importRoutes()

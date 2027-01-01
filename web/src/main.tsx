@@ -25,6 +25,7 @@ import { ImportPage } from "./import/ImportPage";
 import { InboxPage } from "./inbox/InboxPage";
 import { BankConnectedPage } from "./inbox/BankConnectedPage";
 import { RulesPage } from "./inbox/RulesPage";
+import { WantsPage } from "./wants/WantsPage";
 import { HomeRedirect, HouseholdLayout, OnboardingPage } from "./households/HouseholdPages";
 import { InvitePage } from "./households/InvitePage";
 import { OverviewPage } from "./overview/OverviewPage";
@@ -53,6 +54,7 @@ const PAGE_TITLES: Record<string, string> = {
   trips: "Trips",
   goals: "Goals",
   forecast: "Forecast",
+  wants: "Wants",
   recurring: "Recurring",
   accounts: "Accounts",
   categories: "Categories",
@@ -110,6 +112,7 @@ createRoot(document.getElementById("root")!).render(
               <Route path="goals" element={<GoalsPage />} />
               <Route path="goals/:goalId" element={<GoalPage />} />
               <Route path="forecast" element={<ForecastPage />} />
+              <Route path="wants" element={<WantsPage />} />
               <Route path="recurring" element={<RecurringPage />} />
               <Route path="reports" element={<ReportsPage />} />
               <Route path="accounts" element={<AccountsPage />} />
